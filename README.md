@@ -1,3 +1,6 @@
+## ReelStudio 2.10.54
+Modelky > Goth > Rúž pre nové fotky: Čierny (jemný) alebo Červený (prirodzený). Natural lipstick texture, subtle edges, and persisted preference for new generations. Video prompts, other models, existing sent tasks remain unchanged.
+
 ## ReelStudio 2.10.53
 
 Tmavý dizajn, archív označených úloh, poznámky pre každú modelku, diagnostický log a nové predvoľby fotiek (Seedream 5.5, 3, 4:5, 3K). Nové súbory rešpektujú nakonfigurované výstupné priečinky. Existujúce úlohy a médiá sa neodstraňujú.

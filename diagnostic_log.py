@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import threading
 
-OPERATIONS=frozenset('archive-jobs restore-jobs todo photo-batch photo-delete delete-completed grade-default grade-preset grade-save grade-continue profile-image profile-save clothes-add clothes-rename clothes-remove model-name model-style desktop-launcher corrected-frame talk-create talk-send talk-check voice-delete bridge-dry-run bridge-queue preview photo-copy carousel photo-top photo-cover upload job frame delete-job delete-ref settings templates open-desktop open-folder pause run retry connect disconnect probe voice recover-video'.split())
+OPERATIONS=frozenset('archive-jobs restore-jobs todo photo-batch photo-delete delete-completed grade-default grade-preset grade-save grade-continue profile-image profile-save clothes-add clothes-rename clothes-remove model-name model-style model-lipstick desktop-launcher corrected-frame talk-create talk-send talk-check voice-delete bridge-dry-run bridge-queue preview photo-copy carousel photo-top photo-cover upload job frame delete-job delete-ref settings templates open-desktop open-folder pause run retry connect disconnect probe voice recover-video'.split())
 STATES=frozenset('ready needs_frame queued analyzing image video running preparing submitting pending paused uncertain error failed partial done review talk_review bridge_pending bridge_stopped bridge_finished bridge_unconfirmed bridge_queued bridge_sent bridge_running bridge_review_required bridge_failed bridge_blocked bridge_held bridge_finished removed unknown'.split())
 CATEGORIES=frozenset({'lifecycle','api','job','variant'})
 LEVELS=frozenset({'info','success','warning','error'})

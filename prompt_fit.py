@@ -58,7 +58,17 @@ _GEOMETRY = (
 _SHORT_GEOMETRY = (
     " locks geometry: same crop, angle, perspective, people, facing, poses, feet, supports, rails, slopes and landings. No mirroring, reversed travel or changed paths, lighting, blocking or occlusion. Edit assigned people/outfits only. Allow subtle distant surface tint."
 )
+# The dynamic still-only profiles also have a compact equivalent, keeping
+# the lipstick treatment even when the 5000 UTF-16 unit Seedream cap is tight.
+_LIPSTICK_TAIL = ' Preserve natural lip texture and exact lip shape; softly blended edges, realistic slight tone variation, no overlining or heavy opaque pigment. This lip color overrides source or reference makeup only; other Goth styling stays unchanged.'
+_LIPSTICK_REPLACE = {}
+for color in ('soft black-charcoal lipstick, thin natural satin-matte finish','muted natural deep red lipstick, thin natural satin-matte finish'):
+    full=_BOLD_GOTH.replace('opaque matte black lipstick',color)+_LIPSTICK_TAIL
+    short=_SHORT_BOLD.replace('opaque matte black lipstick',color)+' Natural lip shape/texture, soft edges, no heavy pigment; selected color overrides source makeup.'
+    _LIPSTICK_REPLACE[full]=short
+
 _REPLACE = {
+    **_LIPSTICK_REPLACE,
     _BOLD_GOTH: _SHORT_BOLD,
     _GOTH: _SHORT_GOTH,
     _OLD_GOTH: _SHORT_GOTH,
@@ -114,3 +124,5 @@ def fit(j,key,text):
         if size<=limit:
             return ''.join(lines)
     return text
+
+

@@ -37,6 +37,29 @@ GOTH = ("Bold Goth profile, lead only. Override source expressions, makeup and c
         "Slightly cooler, gently desaturated surroundings. Preserve real light, pose, clothing, crop and props. "
         "Candid amateur iPhone, no theatrical styling or added accessories.")
 
+# Only new ordinary photo jobs receive this model-level preference. The first
+# run freezes it, just as model_style and the reference image are frozen.
+PHOTO_LIPSTICKS = {
+    'black': 'soft black-charcoal lipstick, thin natural satin-matte finish',
+    'red': 'muted natural deep red lipstick, thin natural satin-matte finish',
+}
+
+def goth_photo_lipstick(ref):
+    choice=ref.get('goth_lipstick','black') if ref else 'black'
+    return choice if isinstance(choice,str) and choice in PHOTO_LIPSTICKS else 'black'
+
+def set_photo_style_snapshot(j,ref):
+    # Existing work, retry prompts and Carousel's anchor are never restyled.
+    if j.get('kind')=='image' and not j.get('carousel') and not j.get('face_repair') and j.get('model_style')=='goth' and 'templates' not in j and not any(v.get('prompt') or v.get('job_id') or v.get('output_url') for v in j.get('variants',[])):
+        j.setdefault('goth_lipstick',goth_photo_lipstick(ref))
+
+def photo_lipstick_profile(profile,choice):
+    color=PHOTO_LIPSTICKS[choice]
+    for old in ('opaque matte black lipstick','opaque jet-black lipstick','intense black lipstick'):
+        profile=profile.replace(old,color)
+    profile=profile.replace('Matte black lipstick; no overlining.','')
+    return profile+' Preserve natural lip texture and exact lip shape; softly blended edges, realistic slight tone variation, no overlining or heavy opaque pigment. This lip color overrides source or reference makeup only; other Goth styling stays unchanged.'
+
 import secrets
 
 def has_clothes(j):
@@ -360,6 +383,8 @@ def _compose(j,key,*args):
             notes['model_profile']='Bold Goth lead: neutral unsmiling gaze, relaxed lids/jaw, bold black winged liner, dark lower lashes, intense black smoky eyeshadow, black lashes, opaque matte black lipstick (no overlining); glossy black nail polish, real highlights, same nail length/pose. Natural skin, under-eye shadows, makeup texture. Cool muted surroundings, readable black fabric/shadows; no whitening, retouch, cinematic grade, theatrical styling, added accessories. Preserve identity, pose, outfit, crop, props, light.'
     if image and j.get('provider' if key=='photo' else 'first_image_provider')==kie.SEEDREAM and 'model_profile' in notes:
         notes['model_profile']='Bold Goth lead only: neutral unsmiling gaze, relaxed lids/jaw; bold black winged eyeliner, dark lower lashes, intense black smoky eyeshadow, black lashes, opaque matte black lipstick, no overlining. All visible nails: glossy black nail polish, realistic highlights, same nail length/hand pose, no extra hands. Natural skin, under-eye shadows and makeup texture. Slightly cool muted surroundings, readable black fabric/shadows; no whitening, retouch, cinematic/monochrome grade, theatrical styling or added accessories. Preserve identity, pose, outfit, crop, props, light.'
+    if goth and j.get('kind')=='image' and not j.get('carousel') and not j.get('face_repair') and key in ('photo','image_analysis') and j.get('goth_lipstick') in PHOTO_LIPSTICKS and 'model_profile' in notes:
+        notes['model_profile']=photo_lipstick_profile(notes['model_profile'],j['goth_lipstick'])
     if key=='image_analysis' and j.get('carousel'):
         notes['carousel_lock']='The finished photo itself is the sole edit reference for every frame. Preserve the exact background, lighting, camera, identity, clothes, jewelry, accessories, makeup, and every prop. Plan only one tiny pose change per frame; no scene or wardrobe changes. Record observations without inventing anything.'
     if not notes and not (key=='photo' and j.get('provider')==kie.IDEOGRAM and has_clothes(j)):
@@ -758,7 +783,7 @@ class Engine:
         def archive_view(j):
             row=bridge_status.visible_job(self.data,j)
             return {k:row.get(k,j.get(k)) for k in ('id','name','kind','ref_id','state','stage','archived_at')}
-        return dict(version='2.10.53',last_photo_batch=d.get('last_photo_batch',''),voices=d.get('voices',{}),talk_jobs=[t for t in d.get('talk_jobs',[]) if t.get('parent_id') not in archived_ids],frame_styles=d.get('frame_styles',{}),launcher_available=True,corrected_frame=True,reissue_frame=False,bridge_ready=bridge_ready(),bridge_profile2_ready=bool(bridge_event.deployment(self.data,'p2')),config=c,refs=d['refs'],jobs=[view(j) for j in visible],archived_jobs=[archive_view(j) for j in archived],templates=d['templates'],template_defaults=DEFAULTS,
+        return dict(version='2.10.54',last_photo_batch=d.get('last_photo_batch',''),voices=d.get('voices',{}),talk_jobs=[t for t in d.get('talk_jobs',[]) if t.get('parent_id') not in archived_ids],frame_styles=d.get('frame_styles',{}),launcher_available=True,corrected_frame=True,reissue_frame=False,bridge_ready=bridge_ready(),bridge_profile2_ready=bool(bridge_event.deployment(self.data,'p2')),config=c,refs=d['refs'],jobs=[view(j) for j in visible],archived_jobs=[archive_view(j) for j in archived],templates=d['templates'],template_defaults=DEFAULTS,
             running=bool(self.active or self.talk_poll),paused=any(j['state']=='paused' or j.get('stop') for j in visible),connection=self.connection)
 
     def probe(self):
@@ -976,6 +1001,19 @@ class Engine:
                 ref['model_style']=old
                 raise
             return dict(id=ref['id'],model_style=ref['model_style'])
+        if op=='model-lipstick':
+            ref=self.find(d.get('id'),'refs')
+            check(ref.get('model_style')=='goth','Rúž je nastaviteľný iba pre Goth.')
+            choice=d.get('lipstick')
+            check(isinstance(choice,str) and choice in PHOTO_LIPSTICKS,'Neplatná farba rúžu.')
+            before=ref.copy()
+            ref['goth_lipstick']=choice
+            try:self.save()
+            except Exception:
+                ref.clear()
+                ref.update(before)
+                raise
+            return dict(id=ref['id'],goth_lipstick=choice)
         if op=='desktop-launcher':
             from desktop_launcher import install
             return install()
@@ -1042,7 +1080,9 @@ class Engine:
                     backend=j.get('video_backend') or d.get('video_backend','bridge')
                     j['video_backend']=backend
                     fresh_video_references(j,backend,j.get('video_profile',c['video_profile']))
-                j.setdefault('model_style',next((r.get('model_style','normal') for r in db['refs'] if r['id']==j.get('ref_id')),'normal'))
+                ref=next((r for r in db['refs'] if r['id']==j.get('ref_id')),None)
+                j.setdefault('model_style',(ref or {}).get('model_style','normal'))
+                set_photo_style_snapshot(j,ref)
                 if 'templates' not in j and not j.get('face_repair'):j['scene_brief']=True
                 data=preview(j,j.get('templates',db['templates']))
                 if j['kind']=='video':
@@ -1065,6 +1105,8 @@ class Engine:
             check(selected in IMAGE_PROVIDERS)
             sample=dict(scene_brief=True,kind=d['kind'],model_style=d.get('model_style','normal'),photo_format=d.get('photo_format','post'),mode=d['mode'],outfit=d['outfit'],duration=8,frame_time=0,count=3,
                         provider=selected,first_image_provider=selected,photo_preparation='detailed' if selected==kie.PROVIDER else 'fast',carousel=bool(d.get('carousel')))
+            if sample['kind']=='image' and sample['model_style']=='goth' and not sample['carousel']:
+                sample['goth_lipstick']=goth_photo_lipstick(next((r for r in db['refs'] if r.get('model_style')=='goth'),None))
             if sample['kind']=='video':
                 sample['video_backend']=d.get('video_backend','bridge')
                 fresh_video_references(sample,sample['video_backend'],c['video_profile'])
@@ -1235,6 +1277,7 @@ class Engine:
                 if 'count' in patch: patch['variants']=variants(int(patch['count']))
                 if 'ref_id' in patch and patch['ref_id']!=j.get('ref_id'):
                     j.pop('model_style',None)
+                    j.pop('goth_lipstick',None)
                 if 'speech' in d:
                     check(j['kind']=='video' and not j.get('bridge_batch_id') and not j.get('first_image_task') and not j.get('generated_url'))
                     patch['speech']=None if d['speech'] is None else talk.settings(d['speech'])
@@ -1387,6 +1430,7 @@ class Engine:
                     if garment:j['garment']=garment.copy()
                 j.setdefault('model_style',self.find(j['ref_id'],'refs').get('model_style','normal'))
                 selected=self.find(j['ref_id'],'refs')
+                set_photo_style_snapshot(j,selected)
                 j.setdefault('reference_url',selected['url'])
                 from desktop_export import model_name
                 j['model_dir']=model_name(selected,db['refs'])

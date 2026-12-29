@@ -859,7 +859,7 @@
         card = document.createElement("article");
         card.className = "reference-card";
         card.dataset.ref = String(ref.id);
-        card.innerHTML = `<div class="reference-image"><img loading="lazy"><button class="icon-button" data-action="delete-ref" aria-label="Odstrániť referenciu">${icon("trash")}</button></div><div class="model-meta"><h3></h3><span></span></div><small></small><button type="button" class="btn closet-open" data-action="wardrobe">Upraviť profil a šatník</button><button type="button" class="btn closet-open" data-action="model-output">${icon("folder")} Fotky a videá</button>`;
+        card.innerHTML = `<div class="reference-image"><img loading="lazy"><button class="icon-button" data-action="delete-ref" aria-label="Odstrániť referenciu">${icon("trash")}</button></div><div class="model-meta"><h3></h3><span></span></div><small></small><label class="profile-picker goth-lipstick" data-lipstick-control>Rúž pre nové fotky<select data-field="model-lipstick" aria-label="Farba rúžu Goth"><option value="black">Čierny · jemný</option><option value="red">Červený · prirodzený</option></select></label><button type="button" class="btn closet-open" data-action="wardrobe">Upraviť profil a šatník</button><button type="button" class="btn closet-open" data-action="model-output">${icon("folder")} Fotky a videá</button>`;
         grid.append(card);
       }
       const image = card.querySelector("img");
@@ -871,6 +871,14 @@
       card.querySelector(".model-meta span").textContent=modelStyles[ref.model_style]||modelStyles.normal;
       image.style.cursor="pointer";
       image.onclick=()=>openWardrobe(ref.id);
+      const lipControl=card.querySelector("[data-lipstick-control]");
+      const lipPicker=lipControl.querySelector("select");
+      lipControl.hidden=ref.model_style!=="goth";
+      lipControl.style.display=lipControl.hidden?"none":"grid";
+      if(!lipPicker.dataset.saving){
+        lipPicker.value=ref.goth_lipstick==="red"?"red":"black";
+        lipPicker.disabled=!online||!csrfToken();
+      }
       card.querySelector("small").textContent="Šatník · "+(ref.clothes||[]).length;
       disable(card.querySelector("button"), !online || !csrfToken() || state.jobs.some((job) => String(job.ref_id) === String(ref.id) && (ACTIVE.has(job.state) || job.state === "paused")));
     }
@@ -1525,6 +1533,21 @@
       renderJobs(); renderControls();
     } else if (["ref_id", "outfit", "mode", "count"].includes(field) && id) {
       queueJobUpdate(id, { [field]: field === "count" ? Number(event.target.value) : event.target.value });
+    } else if (field === "model-lipstick") {
+      const picker=event.target;
+      const refId=picker.closest("[data-ref]").dataset.ref;
+      picker.dataset.saving="1";
+      picker.disabled=true;
+      void api("/api/model-lipstick",{method:"POST",body:{id:refId,lipstick:picker.value}}).then(saved=>{
+        revision++;
+        const current=state.refs.find(r=>String(r.id)===refId);
+        if(current)current.goth_lipstick=saved.goth_lipstick;
+        toast("Farba rúžu je uložená pre nové Goth fotky.");
+      }).catch(e=>toast(errorText(e),true)).finally(()=>{
+        delete picker.dataset.saving;
+        renderReferences();
+        void refresh();
+      });
     } else if (field === "model-style") {
       const picker=event.target;
       const refId=picker.closest("[data-ref]").dataset.ref;
