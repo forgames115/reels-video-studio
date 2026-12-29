@@ -1,0 +1,34 @@
+/* Scoped local diagnostic log: matches the unified iBridge dark palette. */
+.rs-dl-trigger { white-space:nowrap; min-width:48px; }
+.rs-dl-dialog { width:min(1120px,calc(100vw - 28px)); max-width:calc(100vw - 28px); max-height:calc(100dvh - 32px); padding:22px; background:#171b2a; color:#f4f4ff; border:1px solid #414860; border-radius:14px; box-shadow:0 20px 70px #080810a0; box-sizing:border-box; font:inherit; }
+.rs-dl-dialog::backdrop {background:#080910b8;backdrop-filter:blur(2px);}
+.rs-dl-dialog .rs-dl-head {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px;}
+.rs-dl-dialog h2 {margin:0 0 6px;font-size:23px;color:#f4f4ff;}
+.rs-dl-dialog p {font-size:13px;color:#a7b0c7;margin:0;line-height:1.45;}
+.rs-dl-dialog .rs-dl-toolbar {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;}
+.rs-dl-dialog .rs-dl-toolbar select,.rs-dl-dialog .rs-dl-toolbar input,.rs-dl-dialog button {background:#10141f;color:#f4f4ff;border:1px solid #414860;border-radius:8px;padding:8px 11px;min-height:36px;font:inherit;font-size:13px;box-sizing:border-box;}
+.rs-dl-dialog input {flex:1;min-width:145px;}
+.rs-dl-dialog button {background:#272c43;font-weight:600;cursor:pointer;white-space:nowrap;}
+.rs-dl-dialog button:hover {border-color:#b59aff;background:#302747;}
+.rs-dl-dialog button:disabled {opacity:.55;cursor:not-allowed;}
+.rs-dl-dialog select:focus-visible,.rs-dl-dialog input:focus-visible,.rs-dl-dialog button:focus-visible {outline:2px solid #b59aff;outline-offset:2px;}
+.rs-dl-dialog .rs-dl-status {min-height:20px;margin:6px 0;color:#b59aff;font-size:13px;}
+.rs-dl-dialog .rs-dl-scroll {overflow:auto;max-height:min(56vh,560px);border:1px solid #303648;border-radius:8px;scrollbar-color:#555c77 #11131f;}
+.rs-dl-dialog table {width:100%;border-collapse:collapse;font-size:13px;min-width:680px;background:#11131f;}
+.rs-dl-dialog th {position:sticky;top:0;background:#222739;z-index:1;text-align:left;color:#c5cce0;font-weight:650;}
+.rs-dl-dialog th,.rs-dl-dialog td {padding:9px 10px;border-bottom:1px solid #2c3044;vertical-align:top;}
+.rs-dl-dialog td:first-child {white-space:nowrap;color:#a7b0c7;}
+.rs-dl-dialog td:last-child {overflow-wrap:anywhere;}
+.rs-dl-dialog tr:last-child td {border-bottom:0;}
+.rs-dl-dialog tr:hover td {background:#1b2031;}
+.rs-dl-dialog .rs-dl-badge {white-space:nowrap;background:#252b42;color:#c7cfee;border-radius:5px;padding:3px 7px;font-size:12px;}
+.rs-dl-dialog .rs-dl-level-success .rs-dl-badge {background:#203c36;color:#79e0be;}
+.rs-dl-dialog .rs-dl-level-warning .rs-dl-badge {background:#3a3028;color:#f1c47b;}
+.rs-dl-dialog .rs-dl-level-error .rs-dl-badge {background:#40252f;color:#f99bad;}
+.rs-dl-dialog .rs-dl-footer {margin-top:12px;}
+.rs-dl-dialog .rs-dl-copy {position:absolute;left:1px;bottom:1px;opacity:.01;width:1px;height:1px;}
+@media (max-width:560px) {.rs-dl-dialog {padding:14px;}.rs-dl-dialog .rs-dl-toolbar select {max-width:48%;}.rs-dl-dialog .rs-dl-toolbar input {flex:1 1 100%;}.rs-dl-dialog h2{font-size:20px;}.rs-dl-dialog .rs-dl-scroll{max-height:48vh;}}
+/* Override the application's full-width form selects inside this compact toolbar. */
+.rs-dl-dialog .rs-dl-toolbar select {width:auto;flex:0 1 auto;min-width:145px;}
+.rs-dl-dialog .rs-dl-toolbar input {width:auto;flex:1 1 185px;min-width:145px;}
+@media (max-width:560px) {.rs-dl-dialog .rs-dl-toolbar select {min-width:0;flex:1 1 46%;}.rs-dl-dialog .rs-dl-toolbar input {flex:1 1 100%;}}

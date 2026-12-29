@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit,parse_qs
 from engine import Engine,check
 from mcp_client import MCPError
+from diagnostic_log import public_operation,error_reason
 
 ROOT=Path(__file__).resolve().parent
 TOKEN=secrets.token_urlsafe(32)
@@ -11,6 +12,7 @@ TOKEN=secrets.token_urlsafe(32)
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def reply(self,payload,status=200,typ='application/json; charset=utf-8'):
+        self._diagnostic_status=status
         raw=payload if isinstance(payload,bytes) else json.dumps(payload,ensure_ascii=False).encode()
         self.send_response(status)
         self.send_header('Content-Type',typ)
@@ -61,7 +63,7 @@ class Handler(BaseHTTPRequestHandler):
                 file=ROOT/path[1:]
                 typ={'.ico':'image/x-icon','.png':'image/png','.svg':'image/svg+xml'}[file.suffix]
                 return self.reply(file.read_bytes(),200,typ)
-            if path in ['/','/index.html','/style.css','/app.js']:
+            if path in ['/','/index.html','/style.css','/app.js','/diagnostic_log.js','/diagnostic_log.css','/todo.css','/todo_ui.js']:
                 file=ROOT/('index.html' if path=='/' else path[1:])
                 raw=file.read_bytes()
                 if file.suffix=='.html': raw=raw.replace(b'__CSRF_TOKEN__',TOKEN.encode())
@@ -74,8 +76,18 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/state':
                 with e.lock: return self.reply(dict(e.state(),csrf=TOKEN))
             if path=='/api/diagnostics': return self.reply(e.connection)
+            if path=='/api/diagnostic-log':
+                # Unlike public app state, the local diagnostic history requires the UI token.
+                if self.headers.get('Origin','http://'+host)!='http://'+host or self.headers.get('X-ReelStudio-Token')!=TOKEN:
+                    return self.reply({},403)
+                return self.reply({'entries':e.diagnostic_log.recent()})
+            if path=='/api/todo':
+                if self.headers.get('Origin','http://'+host)!='http://'+host or self.headers.get('X-ReelStudio-Token')!=TOKEN:return self.reply({},403)
+                from todo_store import for_root
+                return self.reply(for_root(ROOT).read())
             return self.reply({},404)
         if self.headers.get('Origin','http://'+host)!='http://'+host or self.headers.get('X-ReelStudio-Token')!=TOKEN: return self.reply({'error':'Obnov stránku.'},403)
+        self._diagnostic_operation=public_operation(path,self.command)
         check(path.startswith('/api/'))
         op=path[5:]
         b=None
@@ -87,6 +99,9 @@ class Handler(BaseHTTPRequestHandler):
             check(len(body)==size)
             if op in ('grade-save','frame','upload','clothes-add','profile-image','voice'): b=body
             else: d=json.loads(body or b'{}')
+        if self.command=='POST' and op=='todo':
+            from todo_store import for_root
+            return self.reply(for_root(ROOT).change(d))
         if op in ['connect','disconnect','probe']:
             check(not e.active and not e.talk_poll,'Spracovanie stále beží.')
             if op=='connect': return self.reply({'url':e.hf.start_login()})
@@ -103,20 +118,36 @@ class Handler(BaseHTTPRequestHandler):
         with e.lock: self.reply(e.change(op,d,b))
 
     def do_GET(self):
+        self._diagnostic_operation=None
+        self._diagnostic_status=None
+        self._diagnostic_reason=None
         try: self.handle_api()
         except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError): pass
-        except (ValueError,MCPError) as err: self.reply({'error':str(err)[:300]},400)
-        except Exception as err: self.reply({'error':'Chyba spracovania – '+type(err).__name__},500)
+        except (ValueError,MCPError) as err:
+            self._diagnostic_reason=error_reason(err)
+            self.reply({'error':str(err)[:300]},400)
+        except Exception as err:
+            self._diagnostic_reason=error_reason(err)
+            self.reply({'error':'Chyba spracovania - '+type(err).__name__},500)
+        finally:
+            if self._diagnostic_operation is not None and self._diagnostic_status is not None:
+                diagnostic=getattr(self.server.engine,'diagnostic_log',None)
+                if diagnostic is not None:
+                    diagnostic.api(self._diagnostic_operation,self._diagnostic_status,self._diagnostic_reason)
     do_POST=do_DELETE=do_GET
 
 if __name__=='__main__':
     server=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
     e=server.engine=Engine(ROOT)
+    e.diagnostic_log.event('lifecycle','started')
     import bridge_status_sync
     status_worker=bridge_status_sync.start(e)
     if e.connection['connected']: threading.Thread(target=e.probe,daemon=True).start()
     url='http://127.0.0.1:8765/'
-    print('ReelStudio 2.9.7',url,' | Nezatvaraj pocas spracovania.')
+    print('ReelStudio 2.10.53',url,' | Nezatvaraj pocas spracovania.')
     if '--no-browser' not in sys.argv: threading.Timer(.5,webbrowser.open,args=[url]).start()
     try: server.serve_forever()
-    finally: status_worker.close()
+    finally:
+        status_worker.close()
+        e.diagnostic_log.event('lifecycle','stopped')
+

@@ -1,4 +1,4 @@
-"""Group finished local and Drive media by model on the desktop, keeping original files."""
+"""Group finished local and Drive media by model in the configured output folder, keeping original files."""
 import ctypes
 import os
 import re
@@ -10,20 +10,33 @@ from pathlib import Path
 
 import bridge_status
 
-DRIVE=Path(os.environ.get('REELSTUDIO_GOOGLE_RESULTS') or str(Path(__file__).resolve().parent/'data'/'BridgeResults'))
-
-
-def destination():
+def _configured(name):
     import json
     config=Path(__file__).resolve().parent/'data'/'suite-paths.json'
     try:
-        p=Path(json.loads(config.read_text(encoding='utf-8-sig'))['desktop_output'])
+        p=Path(json.loads(config.read_text(encoding='utf-8-sig'))[name])
         if p.is_absolute():return p
     except (OSError,ValueError,TypeError,KeyError):pass
-    buf = ctypes.create_unicode_buffer(32768)
-    if ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buf) != 0 or not buf.value:
+    return None
+
+
+def desktop_directory():
+    # The program launcher still belongs on Desktop, independently of media destinations.
+    buf=ctypes.create_unicode_buffer(32768)
+    if ctypes.windll.shell32.SHGetFolderPathW(None,0x10,None,0,buf)!=0 or not buf.value:
         raise OSError("Desktop unavailable")
-    return Path(buf.value) / "ReelStudio - Výstupy"
+    return Path(buf.value)
+
+
+def destination():
+    return _configured('desktop_output') or desktop_directory()/"ReelStudio - Výstupy"
+
+
+def finished_destination():
+    return _configured('finished_videos') or destination().parent/"Dokončené videá"
+
+
+DRIVE=Path(os.environ['REELSTUDIO_GOOGLE_RESULTS']) if os.environ.get('REELSTUDIO_GOOGLE_RESULTS') else (_configured('google_results') or Path(__file__).resolve().parent/'data'/'BridgeResults')
 
 
 def sources(row, bid, count):
@@ -198,13 +211,13 @@ def process(engine, job):
             local.mkdir(parents=True,exist_ok=True)
             for source in files:copy_mp4(source,local)
         paths=[str(copy_mp4(p,dest)) for p in files]
-        note='Uložené na ploche · '+str(dest.relative_to(destination().parent))
+        note='Uložené vo výstupoch · '+str(dest.relative_to(destination().parent))
     except FileNotFoundError:
         note = "Čakám na MP4 z Disku Google. Skontroluj synchronizáciu jednotky G."
     except ValueError:
         note = "Na Disku je viac súborov pre rovnaký riadok. Over výsledok v tabuľke."
     except OSError:
-        note = "Kopírovanie sa zopakuje. Skontroluj Disk Google a voľné miesto na ploche."
+        note = "Kopírovanie sa zopakuje. Skontroluj Disk Google a voľné miesto vo výstupnom priečinku."
     with engine.lock:
         if not any(j is job for j in engine.db["jobs"]) or job.get("bridge_batch_id") != bid:
             return

@@ -1,3 +1,7 @@
+## ReelStudio 2.10.53
+
+Tmavý dizajn, archív označených úloh, poznámky pre každú modelku, diagnostický log a nové predvoľby fotiek (Seedream 5.5, 3, 4:5, 3K). Nové súbory rešpektujú nakonfigurované výstupné priečinky. Existujúce úlohy a médiá sa neodstraňujú.
+
 # ReelStudio 2.10.51
 
 Windows aplikácia ReelStudio – lokálne rozhranie a zdrojový kód verzie 2.10.51 zo schváleného vydania Media Studio v0.7.0. Nová vizuálna ikona je vložená do prehliadača aj do desktopového spúšťača vytváraného cez Nastavenia.

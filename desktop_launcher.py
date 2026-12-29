@@ -4,12 +4,15 @@ import os
 import subprocess
 import sys
 import tempfile
-from desktop_export import destination
+from desktop_export import desktop_directory
+
+# Portable fallback for the suite; the standalone repository also provides the source template.
+BUNDLED_LAUNCHER_TEMPLATE = 'using System;\nusing System.Diagnostics;\nusing System.IO;\nusing System.Windows.Forms;\n\ninternal static class ReelStudioLauncher {\n    [STAThread] static void Main() {\n        try {\n            var root = @"__APP_ROOT__";\n            var python = @"__PYTHONW__";\n            var app = Path.Combine(root, "server.py");\n            if (!File.Exists(python) || !File.Exists(app)) throw new FileNotFoundException("ReelStudio: Python alebo server.py nie je dostupny.");\n            Process.Start(new ProcessStartInfo(python, "\\"" + app + "\\"") { UseShellExecute=false, CreateNoWindow=true, WorkingDirectory=root });\n        } catch(Exception e) { MessageBox.Show(e.Message,"ReelStudio",MessageBoxButtons.OK,MessageBoxIcon.Error); }\n    }\n}\n'
 
 
 def install():
     root = Path(__file__).resolve().parent
-    desktop = destination().parent
+    desktop = desktop_directory()
     python = Path(sys.executable).with_name("pythonw.exe")
     if not python.is_file():
         raise ValueError("Chýba pythonw.exe pri aktuálnom Pythone.")
@@ -21,7 +24,8 @@ def install():
     target = desktop / "ReelStudio.exe"
     if target.exists():
         raise ValueError("ReelStudio.exe už je na ploche. Existujúci súbor som ponechal.")
-    code = (root / "ReelStudioLauncher.cs").read_text(encoding="utf-8")
+    template = root / "ReelStudioLauncher.cs"
+    code = template.read_text(encoding="utf-8") if template.is_file() else BUNDLED_LAUNCHER_TEMPLATE
     code = code.replace("__APP_ROOT__", str(root).replace('"', '""')).replace("__PYTHONW__", str(python).replace('"', '""'))
     with tempfile.TemporaryDirectory(dir=desktop) as tmp:
         source = Path(tmp) / "ReelStudioLauncher.cs"

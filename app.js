@@ -57,6 +57,9 @@
   const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const state = { jobs: [], refs: [], config: {}, connection: {}, running: false, paused: false };
   const selected = new Set();
+  const archiveSelection=new Set();
+  let archiveBusy=false,archiveSignature="";
+  const canArchiveJob=j=>j?.archive_eligible===true&&!j.archived_at&&!jobPending.has(String(j.id));
   const finishedSelected=new Set();
   let finishedDetailId="",finishedSignature="",finishedDetailNodes=null;
   const expanded = new Set();
@@ -71,6 +74,9 @@
   let page = "studio";
   let filter = "all";
   let search = "";
+  let videoView = "cards", videoModelFilter="", videoSort="new", videoFocusId="", videoCardsSignature="", videoFilterSignature="", photoModelFilter="", photoFilterSignature="";
+  try { if(localStorage.getItem("reelstudio.video-view")==="table")videoView="table"; }catch{}
+
   let online = false;
   let polling = false;
   let refreshAgain = false;
@@ -236,7 +242,8 @@
       }
       if (requestRevision !== revision) { refreshAgain = true; return; }
       Object.assign(state, data);
-      state.photos = data.jobs.filter(j=>j.kind==="image"); state.jobs = data.jobs.filter(j=>j.kind!=="image").map((job) => ({ ...job, ...(jobPending.get(String(job.id))?.patch || {}) }));
+      const workspaceJobs=data.jobs.filter(j=>!j.archived_at);
+      state.photos = workspaceJobs.filter(j=>j.kind==="image"); state.jobs = workspaceJobs.filter(j=>j.kind!=="image").map((job) => ({ ...job, ...(jobPending.get(String(job.id))?.patch || {}) }));
       if(selectOnRefresh){
         photoSelection.clear();
         for(const j of state.photos)if(j.photo_batch===selectOnRefresh&&batchEligible(j))photoSelection.add(j.id);
@@ -280,6 +287,7 @@
     showKeyStatus();
     renderControls();
     talk.render();
+    renderArchive();
   }
 
   function renderSummary() {
@@ -287,12 +295,13 @@
     const done = state.jobs.reduce((sum, job) => sum + variants(job).filter((variant) => variant.state === "done").length, 0);
     const failed = state.jobs.reduce((sum, job) => sum + variants(job).filter((variant) => variant.state === "error").length, 0);
     const uncertain = state.jobs.reduce((sum, job) => sum + variants(job).filter((variant) => variant.state === "uncertain").length, 0);
-    const active = state.jobs.filter((job) => ACTIVE.has(job.state)).length;
-    $("stat-jobs").textContent = state.jobs.length;
-    $("stat-jobs-note").textContent = active ? `Vo fronte alebo v procese ${active}` : "Všetky zdroje v jednom priestore";
-    $("stat-approval").textContent = state.jobs.filter((job) => !job.confirmed).length;
-    $("stat-done").innerHTML = `${done} <span>/ ${total}</span>`;
-    $("stat-done-note").textContent = total && done === total ? "Všetky varianty sú hotové" : "Automaticky uložené lokálne";
+    const active=state.jobs.filter(j=>ACTIVE.has(j.state)||j.state==="bridge_pending").length;
+    const queued=state.jobs.filter(isPendingVideo), waiting=queued.filter(j=>!j.confirmed).length;
+    $("stat-jobs").textContent=queued.length;
+    $("stat-jobs-note").textContent=waiting?`${waiting} čaká na snímku`:"Pracovné dávky";
+    $("stat-approval").textContent=active;
+    $("stat-done").textContent=state.jobs.filter(isFinishedVideo).length;
+    $("stat-done-note").textContent=`${done} / ${total} hotových variantov`;
     $("stat-errors").textContent = state.jobs.filter(attention).length;
     $("stat-errors-note").textContent = failed || uncertain ? `Zlyhané varianty ${failed} · neisté ${uncertain}` : state.jobs.some(attention) ? "Otvor detaily označených videí" : "Žiadne chyby v dávke";
     $("nav-job-count").textContent = state.jobs.length;
@@ -300,6 +309,7 @@
     $("batch-count").textContent = state.jobs.length;
     $("filter-all").textContent = state.jobs.length;
     $("filter-ready").textContent = state.jobs.filter(ready).length;
+    $("filter-pending").textContent=queued.length;
     $("filter-active").textContent = active;
     $("filter-attention").textContent = state.jobs.filter((job) => attention(job) || !job.confirmed || !refExists(job)).length;
     $("filter-done").textContent = state.jobs.filter((job) => ["done","bridge_finished"].includes(job.state)).length;
@@ -333,17 +343,75 @@
     $("setup-link").innerHTML = `${complete ? "Spravovať nastavenia" : "Nastaviť pripojenia"}${icon("arrow")}`;
   }
 
+  function isPendingVideo(job){return !isFinishedVideo(job)&&!ACTIVE.has(job.state)&&job.state!=="bridge_pending"&&!attention(job)}
   function visibleJobs() {
-    return [...state.jobs].reverse().filter((job) => {
-      const matches = !search || String(job.name).toLocaleLowerCase("sk").includes(search);
+    const ordered=[...state.jobs];
+    if(videoSort==="new")ordered.reverse();
+    else if(videoSort==="name")ordered.sort((a,b)=>String(a.name).localeCompare(String(b.name),"sk"));
+    return ordered.filter((job) => {
+      const matches = (!videoModelFilter || String(job.ref_id||"")===videoModelFilter) && (!search || String(job.name).toLocaleLowerCase("sk").includes(search));
       if (!matches) return false;
       if (filter === "ready") return ready(job);
+      if(filter==="pending")return isPendingVideo(job);
       if (filter === "active") return ACTIVE.has(job.state) || job.state === "bridge_pending";
       if (filter === "attention") return attention(job) || !job.confirmed || !refExists(job);
       if (filter === "done") return ["done","bridge_finished"].includes(job.state);
       return true;
     });
   }
+
+  function modelFilters(){
+    const signature=JSON.stringify(state.refs.map(r=>[String(r.id),refName(r)]));
+    if(videoFilterSignature!==signature){
+      videoFilterSignature=signature;
+      if(videoModelFilter&&!state.refs.some(r=>String(r.id)===videoModelFilter))videoModelFilter="";
+      $("video-model-filter").innerHTML=option("","Všetky modelky",videoModelFilter)+state.refs.map(r=>option(String(r.id),refName(r),videoModelFilter)).join("");
+    }
+    if(photoFilterSignature!==signature){
+      photoFilterSignature=signature;
+      if(photoModelFilter&&!state.refs.some(r=>String(r.id)===photoModelFilter))photoModelFilter="";
+      $("photo-model-filters").innerHTML=[{id:"",name:"Všetky modelky"},...state.refs.map(r=>({id:String(r.id),name:refName(r)}))].map(r=>`<button class="btn ${r.id===photoModelFilter?"active":""}" type="button" data-photo-model="${escape(r.id)}" aria-pressed="${r.id===photoModelFilter}">${escape(r.name)}</button>`).join("");
+    }
+  }
+  function syncModelChips(){
+    $("photo-model-filters").querySelectorAll("[data-photo-model]").forEach(b=>{const active=b.dataset.photoModel===photoModelFilter;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active));});
+  }
+  const filteredPhotoJobs=()=> (state.photos||[]).filter(j=>!photoModelFilter||String(j.ref_id||"")===photoModelFilter);
+  function renderVideoCards(jobs){
+    modelFilters();
+    const grid=$("video-card-grid"),layout=$("video-editor-layout");
+    layout.classList.toggle("card-mode",videoView==="cards");layout.classList.toggle("table-mode",videoView==="table");
+    layout.hidden=!jobs.length;
+    $("video-view-cards").setAttribute("aria-pressed",String(videoView==="cards"));$("video-view-table").setAttribute("aria-pressed",String(videoView==="table"));
+    grid.hidden=videoView!=="cards";
+    if(!jobs.some(j=>String(j.id)===videoFocusId))videoFocusId=String(jobs[0]?.id||"");
+    for(const [id,nodes] of rowNodes){nodes.row.classList.toggle("card-focused",id===videoFocusId);nodes.detailRow.classList.toggle("card-focused",id===videoFocusId);}
+    $("video-detail-label").textContent=jobs.find(j=>String(j.id)===videoFocusId)?.name||"Vyber video";
+    const chosen=filter==="done"?finishedSelected.size:selected.size;
+    $("video-card-selection").textContent=chosen+" vybraných";
+    $("video-clear-selection").disabled=!(selected.size||finishedSelected.size);
+    const chosenJobs=jobs.filter(j=>selected.has(String(j.id)));
+    const remove=$("video-remove-selected");
+    remove.textContent="Odobrať označené ("+chosenJobs.length+")";
+    remove.disabled=archiveBusy||!online||!csrfToken()||!chosenJobs.length||chosenJobs.some(j=>!canArchiveJob(j));
+    remove.title=chosenJobs.some(j=>!canArchiveJob(j))?"Niektoré označené úlohy sa spracúvajú alebo čakajú v lokálnom rade.":"Skryť označené videá do obnoviteľného archívu";
+    const selectable=filter==="done"?visibleJobs().filter(isFinishedVideo):jobs;
+    const selection=filter==="done"?finishedSelected:selected;
+    $("video-select-visible").disabled=!selectable.length;
+    $("video-select-visible").textContent=selectable.length&&selectable.every(j=>selection.has(String(j.id)))?"Zrušiť zobrazený výber":"Označiť všetky";
+    const signature=JSON.stringify([jobs.map(j=>[j.id,j.name,j.ref_id,j.frame_url,j.source_url,j.state,j.progress,j.mode,j.count,j.confirmed,j.stage,j.error,j.bridge_provider_status,variants(j).filter(v=>v.state==="done").length]),state.refs.map(r=>[r.id,refName(r)]),[...selected],videoFocusId]);
+    if(signature===videoCardsSignature)return;
+    videoCardsSignature=signature;
+    const focused=document.activeElement?.closest?.("[data-video-card]");
+    const restore=focused&&grid.contains(focused)?[focused.dataset.videoCard,document.activeElement?.dataset.cardRole]:null;
+    grid.innerHTML=jobs.map(j=>{
+      const id=String(j.id),thumb=safeMedia(j.frame_url),source=safeMedia(j.source_url),preview=thumb||source,ref=state.refs.find(r=>String(r.id)===String(j.ref_id)),done=variants(j).filter(v=>v.state==="done").length;
+      const active=videoFocusId===id,chosen=selected.has(id),status= rowNodes.get(id)?.row.querySelector(".job-status .pill")?.outerHTML||pill(j.state);
+      return `<article data-video-card="${escape(id)}" class="video-summary-card ${chosen?"selected":""} ${active?"focused":""}"><div class="video-thumb-column"><button type="button" class="video-card-thumb" data-card-role="preview" ${preview?`data-preview-url="${escape(preview)}"`:""} aria-label="Náhľad ${escape(j.name)}" title="Podrž kurzor pre väčší náhľad">${thumb?`<img loading="lazy" src="${escape(thumb)}" alt="">`:icon("film")}<span class="mini-play">▶</span></button><span class="video-duration">${j.duration?seconds(j.duration):"MP4"}</span></div><div class="video-card-copy"><label class="video-card-select"><input data-card-selection data-card-role="select" type="checkbox" ${chosen?"checked":""} aria-label="Vybrať ${escape(j.name)}"><span class="sr-only">Vybrať</span></label><strong title="${escape(j.name)}">${escape(j.name||"Video")}</strong><small>${escape(ref?refName(ref):"Bez modelky")}</small>${status}<small class="video-card-meta">${j.mode==="lip_sync_dance"?"Tanec a pery":"Štandardný"} · ${done}/${Number(j.count)||1} variantov</small><button type="button" class="btn btn-sm" data-card-open data-card-role="open" aria-controls="video-detail" aria-label="Otvoriť detail ${escape(j.name)}" aria-pressed="${active}">Otvoriť detail</button></div></article>`;
+    }).join("");
+    if(restore){const el=[...grid.querySelectorAll("[data-video-card]")].find(x=>x.dataset.videoCard===restore[0])?.querySelector(`[data-card-role="${restore[1]}"]`);if(el)el.focus({preventScroll:true});}
+  }
+  function setVideoView(value){videoView=value;try{localStorage.setItem("reelstudio.video-view",value)}catch{};renderJobs();}
 
   function buildRow(job) {
     const row = document.createElement("tr");
@@ -385,8 +453,8 @@
     $("finished-select-all").checked=!!jobs.length&&chosen.length===jobs.length;
     $("finished-select-all").indeterminate=chosen.length>0&&chosen.length<jobs.length;
     $("finished-select-all").disabled=!jobs.length;
-    $("finished-remove").textContent="Odobrať vybrané ("+chosen.length+")";
-    disable($("finished-remove"),!chosen.length||!online||!csrfToken());
+    $("finished-remove").textContent="Odobrať zo zoznamu ("+chosen.length+")";
+    disable($("finished-remove"),!chosen.length||!online||!csrfToken()||archiveBusy||chosen.some(j=>!canArchiveJob(j)));
     const signature=JSON.stringify(jobs.map(j=>[j.id,j.name,j.generated_url,j.frame_url,j.count,j.desktop_files?.length,j.stage,finishedSelected.has(String(j.id)),finishedDetailId===String(j.id)]));
     if(signature!==finishedSignature){
       const x=grid.scrollLeft;finishedSignature=signature;
@@ -405,14 +473,41 @@
       renderDetails(show,finishedDetailNodes);
     }else if(panel.dataset.job){panel.replaceChildren();delete panel.dataset.job;delete panel.dataset.id;finishedDetailNodes=null;}
   }
-  async function removeFinishedVideos(button){
-    const ids=visibleJobs().filter(j=>isFinishedVideo(j)&&finishedSelected.has(String(j.id))).map(j=>String(j.id));
-    if(!ids.length)return;
-    if(!await confirmAction("Odobrať "+ids.length+" dokončených videí?","Odstránia sa iba položky zo zoznamu ReelStudio. Pôvodné súbory, hotové MP4 na ploche a Google Disk zostanú zachované. Rozpracované alebo neoverené videá sa neodoberú.","Odobrať vybrané"))return;
+  async function archiveSelected(ids,button){
+    ids=[...new Set(ids.map(String))];
+    if(!ids.length||archiveBusy||!online||!csrfToken())return;
+    if(ids.some(id=>!canArchiveJob(getJob(id))))return toast("Niektorá úloha sa spracúva alebo je v lokálnom rade. Nič sa nezmenilo.",true);
+    if(!await confirmAction("Odobrať označené úlohy ("+ids.length+")?","Úlohy sa iba presunú do obnoviteľného archívu. Pôvodné médiá, hotové súbory, stav, záznamy aj ID zostanú zachované. Vzdialené úlohy sa nezrušia ani znovu nespustia.","Odobrať do archívu"))return;
+    archiveBusy=true;
     await busyButton(button,async()=>{
-      await api("/api/delete-completed",{method:"POST",body:{ids}});
-      ids.forEach(id=>finishedSelected.delete(id));finishedDetailId="";revision++;await refresh();toast("Odstránené dokončené položky: "+ids.length);
+      await api("/api/archive-jobs",{method:"POST",body:{ids}});
+      for(const id of ids){selected.delete(id);finishedSelected.delete(id);photoSelection.delete(id);photoArchiveSelection.delete(id);expanded.delete(id);if(localSources.has(id)){URL.revokeObjectURL(localSources.get(id));localSources.delete(id)}}
+      if(ids.includes(finishedDetailId))finishedDetailId="";
+      if(ids.includes(videoFocusId))videoFocusId="";
+      revision++;lastPhotos="";await refresh();toast("Presunuté do archívu: "+ids.length+". Obnovíš v Archíve.");
     });
+    archiveBusy=false;renderJobs();photoBatchControls();renderArchive();
+  }
+  async function removeFinishedVideos(button){
+    return archiveSelected(visibleJobs().filter(j=>isFinishedVideo(j)&&finishedSelected.has(String(j.id))).map(j=>String(j.id)),button);
+  }
+  function archivedJobs(){return Array.isArray(state.archived_jobs)?state.archived_jobs:[]}
+  function renderArchive(){
+    const rows=[...archivedJobs()].sort((a,b)=>(Number(b.archived_at)||0)-(Number(a.archived_at)||0));const ids=new Set(rows.map(j=>String(j.id)));
+    for(const id of archiveSelection)if(!ids.has(id))archiveSelection.delete(id);
+    $("archive-count").textContent=String(rows.length);
+    const select=$("archive-select-all"),n=archiveSelection.size;
+    select.checked=!!rows.length&&n===rows.length;select.indeterminate=n>0&&n<rows.length;select.disabled=!rows.length||archiveBusy;
+    $("archive-dialog-count").textContent=rows.length+" úloh · "+n+" označených";
+    const restore=$("archive-restore-selected");restore.textContent="Obnoviť označené ("+n+")";restore.disabled=!n||archiveBusy||!online||!csrfToken();
+    const signature=JSON.stringify([rows,Array.from(archiveSelection),archiveBusy,online,!!csrfToken()]);if(signature===archiveSignature)return;archiveSignature=signature;
+    $("archive-list").innerHTML=rows.length?rows.map(j=>{const id=String(j.id),ref=state.refs.find(r=>String(r.id)===String(j.ref_id));return `<article class="workspace-archive-row" data-archive-id="${escape(id)}"><label><input type="checkbox" data-archive-select ${archiveSelection.has(id)?"checked":""} ${archiveBusy?"disabled":""} aria-label="Vybrať ${escape(j.name)}"></label><div><strong>${escape(j.name||"Úloha")}</strong><small>${j.kind==="image"?"Fotka":"Video"} · ${escape(ref?refName(ref):"Bez modelky")} · ${escape(new Date(Number(j.archived_at)*1000).toLocaleString("sk-SK"))}</small>${j.stage?`<small>${escape(j.stage)}</small>`:""}</div>${pill(j.state)}<button class="btn btn-sm" type="button" data-archive-restore ${archiveBusy||!online||!csrfToken()?"disabled":""}>Obnoviť</button></article>`}).join(""):'<p class="muted archive-empty">Archív je prázdny.</p>';
+  }
+  async function restoreArchive(ids,button){
+    ids=[...new Set(ids.map(String))];if(!ids.length||archiveBusy||!online||!csrfToken())return;
+    archiveBusy=true;
+    await busyButton(button,async()=>{await api("/api/restore-jobs",{method:"POST",body:{ids}});for(const id of ids)archiveSelection.delete(id);revision++;lastPhotos="";await refresh();toast("Obnovené úlohy: "+ids.length+". Generovanie sa nespustilo.")});
+    archiveBusy=false;renderArchive();renderJobs();photoBatchControls();
   }
   function renderJobs() {
     const allVisible=visibleJobs();
@@ -504,7 +599,7 @@
       const cloudLabels={pending:"Čaká na Google",queued:"Prijaté Google",sent:"E-mail pre ChatGPT odoslaný",running:"Higgsfield generuje"};
       const cloud = ["bridge_pending","bridge_unconfirmed","bridge_stopped","bridge_finished"].includes(job.state);
       const stageLabel=(job.state==="bridge_pending"&&cloudLabels[job.bridge_provider_status]) || "";
-      const labelMap=job.state==="bridge_stopped"?{...JOB_LABELS,bridge_stopped:[job.stage,"error"]}:job.desktop_files?.length ? {...JOB_LABELS,bridge_finished:["Uložené na ploche","success"]} : stageLabel?{...JOB_LABELS,bridge_pending:[stageLabel,"working"]}:JOB_LABELS;
+      const labelMap=job.state==="bridge_stopped"?{...JOB_LABELS,bridge_stopped:[job.stage,"error"]}:job.desktop_files?.length ? {...JOB_LABELS,bridge_finished:["Uložené vo výstupoch","success"]} : stageLabel?{...JOB_LABELS,bridge_pending:[stageLabel,"working"]}:JOB_LABELS;
       const status = `${pill(job.state,labelMap)}${cloud?"":`<div class="progress-track"><span style="width:${progress(job)}%"></span></div>`}<div class="progress-caption"><span>${done}/${Number(job.count) || 1} hotových</span>${cloud?"":`<span>${Math.round(progress(job))}%</span>`}</div>`;
       const showRecovery=!job.speech && videoBackend(job)==="bridge" && (FAILURE.has(job.state) || ["paused","bridge_pending","bridge_finished"].includes(job.state));
       const blocked=job.bridge_provider_status==="blocked";
@@ -526,6 +621,7 @@
     $("select-all").indeterminate = jobs.some((job) => selected.has(String(job.id))) && !$("select-all").checked;
     $("select-all").disabled = !jobs.length;
     $("selection-label").textContent = selected.size ? `Vybrané videá ${selected.size} z ${state.jobs.length}` : "Žiadne vybrané video";
+    renderVideoCards(jobs);
   }
 
   function shotTimeline(job){
@@ -603,7 +699,7 @@
       ${job.kind === "video" && !job.speech && videoBackend(job)!=="muse" && job.generated_url && job.state === "error" && state.bridge_ready ? `<button class="btn btn-sm" data-action="bridge-queue">Odoslať cez ChatGPT · 0 kreditov</button>` : ""}
       ${(job.desktop_files?.length||job.sorted_media) ? `<button class="btn btn-sm" data-action="show-desktop">${icon("folder")}Dokončené videá</button>` : ""}
       ${job.folder ? `<button class="btn btn-sm" data-action="open-job-folder">${icon("folder")}Otvoriť priečinok</button>` : ""}
-      ${!ACTIVE.has(job.state) && job.state !== "paused" && !uncertain ? `<button class="btn btn-sm btn-quiet" data-action="delete-job"${!online || !csrfToken() ? " disabled" : ""}>${icon("trash")}Odobrať</button>` : ""}
+      ${canArchiveJob(job) ? `<button class="btn btn-sm btn-quiet" data-action="delete-job"${!online || !csrfToken() ? " disabled" : ""}>${icon("trash")}Odobrať</button>` : ""}
       ${sheet ? '<a class="btn btn-sm" href="'+escape(sheet)+'" target="_blank" rel="noopener noreferrer">Otvoriť stav v tabuľke</a>' : ""}
       </div></div>${cloudDetail}${job.error ? `<p class="job-error">${escape(job.error)}</p>` : ""}
       ${uncertain ? '<div class="notice warning">Odoslanie úlohy nemá jednoznačné potvrdenie. Novú úlohu neposielame, aby sa predišlo dvojitému účtovaniu. Over stav vo svojom účte Higgsfield. Známe rozpracované úlohy môže server ďalej sledovať.</div>' : ""}
@@ -887,7 +983,7 @@
     const pending = jobPending.size > 0;
     disable($("run-button"), !allowed || !canGenerate || !candidates.length || pending);
     const runLabel=candidates.some(j=>videoBackend(j)==="muse")?"Spustiť video (Muse/KIE.AI)":"Spustiť cez ChatGPT";
-    $("run-button").querySelector("span").textContent=selected.size?`${runLabel} (${candidates.length})`:runLabel;
+    $("run-button").querySelector("span").textContent=selected.size?`${runLabel} (${candidates.length})`:`${runLabel} · všetky (${candidates.length})`;
     disable($("pause-button"), !allowed || !state.running || state.paused);
     $("pause-button").title = "Pozastaví pred ďalším volaním poskytovateľa. Odoslané úlohy môžu pokračovať.";
     $("run-indicator").classList.toggle("running", !!state.running && !state.paused);
@@ -904,8 +1000,8 @@
   function setPage() {
     const previous=page;
     const requested = location.hash.slice(1);
-    page = ["talk", "studio", "photos", "prompts", "library", "settings", "guide"].includes(requested) ? requested : "studio";
-    const titles = { talk:"Hovoriace videá", photos:"Obrázky", prompts:"Prompty", studio: "Štúdio", library: "Modelky", settings: "Nastavenia", guide: "Ako to funguje" };
+    page = ["talk", "studio", "photos", "prompts", "library", "todo", "settings", "guide"].includes(requested) ? requested : "studio";
+    const titles = { talk:"Hovoriace videá", photos:"Fotky", prompts:"Prompty", studio: "Videá", library: "Modelky", todo: "To-do list", settings: "Nastavenia", guide: "Ako to funguje" };
     for (const section of document.querySelectorAll(".page")) section.hidden = section.id !== `page-${page}`;
     for (const link of document.querySelectorAll("[data-page]")) {
       const active = link.dataset.page === page;
@@ -964,12 +1060,14 @@
     if (!online || !csrfToken()) { toast("Nahrávanie vyžaduje spojenie s lokálnym serverom.", true); return; }
     let slots = 10 - state.refs.length - uploadQueue.filter((item) => item.kind === "ref").length - (uploading && currentUploadKind === "ref" ? 1 : 0);
     const group=kind==="scene"?crypto.randomUUID().replaceAll("-",""):"";
+    const chosen=kind==="scene"?photoModelFilter:kind==="video"?videoModelFilter:"";
+    const uploadRef=chosen&&state.refs.some(r=>String(r.id)===String(chosen))?String(chosen):"";
     let accepted = 0;
     for (const file of files) {
       const supported = kind === "video" ? /\.mp4$/i.test(file.name) : /\.(?:jpe?g|png|webp)$/i.test(file.name);
       if (!supported || !file.size) { toast(`Súbor ${file.name} preskočený. ${kind === "video" ? "Vyber neprázdne MP4 video." : "Vyber neprázdny JPG, PNG alebo WebP obrázok."}`, true); continue; }
       if (kind === "ref" && slots-- <= 0) { toast("Knižnica môže obsahovať najviac 10 referencií.", true); break; }
-      uploadQueue.push({ file, kind, group });
+      uploadQueue.push({ file, kind, group, uploadRef });
       accepted++;
     }
     if (!accepted) return;
@@ -988,11 +1086,11 @@
     uploading = true;
     $("upload-status").hidden = false;
     while (uploadQueue.length) {
-      const { file, kind, group } = uploadQueue.shift();
+      const { file, kind, group, uploadRef } = uploadQueue.shift();
       currentUploadKind = kind;
       $("upload-status").textContent = `Nahrávam ${uploadDone + 1} / ${uploadTotal} · ${file.name} · ${(file.size / 1048576).toLocaleString("sk-SK", { maximumFractionDigits: 1 })} MB`;
       try {
-        const result = await api(`/api/upload?kind=${kind}&name=${encodeURIComponent(file.name)}${group?"&photo_batch="+group:""}`, {
+        const result = await api(`/api/upload?kind=${kind}&name=${encodeURIComponent(file.name)}${group?"&photo_batch="+group:""}${uploadRef?"&ref_id="+encodeURIComponent(uploadRef):""}`, {
           method: "POST", body: file, raw: true, contentType: file.type || (kind === "video" ? "video/mp4" : /\.png$/i.test(file.name) ? "image/png" : /\.webp$/i.test(file.name) ? "image/webp" : "image/jpeg"), timeout: 600000
         });
 
@@ -1405,13 +1503,7 @@
       await busyButton(button, async () => { await api(`/api/ref?id=${encodeURIComponent(refId)}`, { method: "DELETE" }); revision++; delete refNames[refId]; persistRefNames(); await refresh(); }); return;
     }
     if (name === "delete-job") {
-      const job = getJob(id);
-      if (!job || !await confirmAction("Odobrať položku z dávky?", `Video „${job.name}“ sa odoberie zo zoznamu. Pôvodný súbor v tvojom počítači zostane zachovaný.`, "Odobrať položku")) return;
-      await busyButton(button, async () => {
-        await api(`/api/job?id=${encodeURIComponent(job.id)}`, { method: "DELETE" }); revision++;
-        if (localSources.has(id)) { URL.revokeObjectURL(localSources.get(id)); localSources.delete(id); }
-        await refresh();
-      }); return;
+      const job=getJob(id);if(job)await archiveSelected([job.id],button);return;
     }
     if (name === "diagnostics") {
       await busyButton(button, async () => { const data = await api("/api/diagnostics"); $("diagnostics-output").textContent = JSON.stringify(cleanDiagnostics(data), null, 2); });
@@ -1464,6 +1556,21 @@
       renderJobs();
     }
   });
+  $("archive-open").onclick=()=>{renderArchive();$("archive-dialog").showModal()};
+  $("archive-close").onclick=()=>$("archive-dialog").close();
+  $("archive-select-all").onchange=e=>{archiveSelection.clear();if(e.target.checked)for(const j of archivedJobs())archiveSelection.add(String(j.id));renderArchive()};
+  $("archive-restore-selected").onclick=()=>restoreArchive([...archiveSelection],$("archive-restore-selected"));
+  $("archive-list").onchange=e=>{if(!e.target.hasAttribute("data-archive-select"))return;const id=e.target.closest("[data-archive-id]").dataset.archiveId;if(e.target.checked)archiveSelection.add(id);else archiveSelection.delete(id);renderArchive()};
+  $("archive-list").onclick=e=>{const b=e.target.closest("[data-archive-restore]");if(b)restoreArchive([b.closest("[data-archive-id]").dataset.archiveId],b)};
+  $("video-remove-selected").onclick=()=>archiveSelected(visibleJobs().filter(j=>!isFinishedVideo(j)&&selected.has(String(j.id))).map(j=>String(j.id)),$("video-remove-selected"));
+  $("video-view-cards").onclick=()=>setVideoView("cards");
+  $("video-view-table").onclick=()=>setVideoView("table");
+  $("video-model-filter").onchange=e=>{videoModelFilter=e.target.value;renderJobs();renderControls()};
+  $("video-sort").onchange=e=>{videoSort=e.target.value;renderJobs()};
+  $("video-clear-selection").onclick=()=>{selected.clear();finishedSelected.clear();renderJobs();renderControls()};
+  $("video-select-visible").onclick=()=>{const finished=filter==="done",jobs=visibleJobs().filter(j=>finished===isFinishedVideo(j)),sel=finished?finishedSelected:selected;const all=jobs.every(j=>sel.has(String(j.id)));for(const j of jobs){if(all)sel.delete(String(j.id));else sel.add(String(j.id));}renderJobs();renderControls()};
+  $("video-card-grid").addEventListener("change",e=>{if(!e.target.hasAttribute("data-card-selection"))return;const id=e.target.closest("[data-video-card]").dataset.videoCard;if(e.target.checked)selected.add(id);else selected.delete(id);renderJobs();renderControls()});
+  $("video-card-grid").addEventListener("click",e=>{const b=e.target.closest("[data-card-open]");if(!b)return;videoFocusId=b.closest("[data-video-card]").dataset.videoCard;expanded.add(videoFocusId);renderJobs();if(window.innerWidth<900)$("video-detail").scrollIntoView({block:"start",behavior:"smooth"});});
   $("select-all").addEventListener("change", (event) => { for (const job of visibleJobs().filter(j=>!isFinishedVideo(j))) { if (event.target.checked) selected.add(String(job.id)); else selected.delete(String(job.id)); } renderJobs(); renderControls(); });
   $("finished-select-all").addEventListener("change",e=>{for(const j of visibleJobs().filter(isFinishedVideo)){if(e.target.checked)finishedSelected.add(String(j.id));else finishedSelected.delete(String(j.id))}renderJobs()});
   $("finished-remove").onclick=()=>removeFinishedVideos($("finished-remove"));
@@ -1643,7 +1750,8 @@ let lastPhotos="", previewTicket=0;
 
   // Multi-selection is restricted to regular drafts, independent of Studio selection.
   const photoSelection=new Set();
-  let incomingGroup="",selectOnRefresh="";
+  const photoArchiveSelection=new Set();
+  let incomingGroup="",selectOnRefresh="",defaultGroupApplied="";
   const lastDrafts=photos=>photos.filter(j=>batchEligible(j)&&!!state.last_photo_batch&&j.photo_batch===state.last_photo_batch);
   const batchEligible=j=>j.kind==="image"&&j.state==="ready"&&!started(j)&&!j.carousel&&!j.face_repair&&!j.first_image_task&&!j.sending;
   const batchTargets=photos=>photos.filter(j=>batchEligible(j)&&photoSelection.has(j.id));
@@ -1679,7 +1787,9 @@ let lastPhotos="", previewTicket=0;
         <button type="button" class="btn btn-primary" id="photo-batch-apply">Použiť na výber</button>
       </div>
     </fieldset>`;
-  $("photo-list").before(batchPanel);
+  $("photo-compose").append(batchPanel);
+  $("photo-add-more").onclick=()=>$("scene-input").click();
+  $("photo-model-filters").onclick=e=>{const b=e.target.closest("[data-photo-model]");if(!b||b.dataset.photoModel===photoModelFilter||batchBusy)return;photoModelFilter=b.dataset.photoModel;photoSelection.clear();photoArchiveSelection.clear();resetBatch();syncModelChips();lastPhotos="";renderPhotos()};
   batchPanel.querySelector(".batch-foot").append($("photo-run"));
   initDrop($("page-photos"),"scene");
   batchField("provider").innerHTML=keepBatch+imageOptions("");
@@ -1695,10 +1805,10 @@ let lastPhotos="", previewTicket=0;
     if(Array.from(select.options).some(o=>o.value===prev&&!o.disabled))select.value=prev;
   }
   function batchPatch(){
-    const patch={};
+    const patch={},jobs=batchTargets(filteredPhotoJobs());
     for(const f of batchFields){
       const value=batchField(f).value;
-      if(value)patch[f]=f==="count"?Number(value):value;
+      if(value&&jobs.some(j=>String(j[f]??"")!==String(value)))patch[f]=f==="count"?Number(value):value;
     }
     if(batchField("modify").checked)patch.modifiers=batchField("modifiers").value.trim();
     return patch;
@@ -1708,19 +1818,34 @@ let lastPhotos="", previewTicket=0;
     batchField("modify").checked=false;
     batchField("modifiers").value="";
   }
+  function photoArchiveControls(){
+    const jobs=filteredPhotoJobs();const available=new Set(jobs.filter(j=>!batchEligible(j)&&canArchiveJob(j)).map(j=>String(j.id)));
+    for(const id of photoArchiveSelection)if(!available.has(id))photoArchiveSelection.delete(id);
+    const boxes=[...$("photo-list").querySelectorAll("[data-photo-archive-pick]")];
+    const visible=new Set(boxes.map(el=>el.dataset.photoArchivePick).filter(id=>available.has(id)));
+    for(const id of photoArchiveSelection)if(!visible.has(id))photoArchiveSelection.delete(id);
+    for(const el of boxes){el.checked=photoArchiveSelection.has(el.dataset.photoArchivePick);el.disabled=archiveBusy||batchBusy||!online||!csrfToken()||!visible.has(el.dataset.photoArchivePick);el.closest(".photo-card").classList.toggle("archive-picked",el.checked);}
+    const ids=[...new Set([...photoSelection,...photoArchiveSelection])];
+    const blocked=ids.some(id=>!canArchiveJob(getJob(id)));
+    $("photo-archive-selection-count").textContent=ids.length+" označených";
+    const remove=$("photo-remove-selected");remove.textContent="Odobrať označené ("+ids.length+")";remove.disabled=!ids.length||archiveBusy||batchBusy||!online||!csrfToken()||blocked;
+    const all=$("photo-select-other");all.disabled=!visible.size||archiveBusy||batchBusy||!online||!csrfToken();all.textContent=visible.size&&[...visible].every(id=>photoArchiveSelection.has(id))?"Zrušiť ostatné":"Označiť ostatné";
+    $("photo-archive-clear").disabled=!ids.length||archiveBusy||batchBusy;
+  }
   function photoBatchControls(){
-    const all=(state.photos||[]).filter(batchEligible),ids=new Set(all.map(j=>j.id));
+    const all=filteredPhotoJobs().filter(batchEligible),ids=new Set(all.map(j=>j.id));
     for(const id of photoSelection)if(!ids.has(id))photoSelection.delete(id);
     const jobs=batchTargets(all),n=jobs.length;
     const usable=online&&!!csrfToken()&&!batchBusy&&!incomingGroup;
     const latest=lastDrafts(all),matched=batchTargets(latest).length;
     batchPanel.hidden=!all.length;
+    $("photo-compose-help").hidden=!!n;
     batchField("all").checked=!!matched&&matched===latest.length&&n===matched;
     batchField("all").indeterminate=!!matched&&!batchField("all").checked;
     batchField("all").disabled=!usable||!latest.length;
     batchField("label").textContent=incomingGroup?"Nahrávam fotky…":latest.length?"Posledné nahrávanie ("+latest.length+")":"Vyber fotky jednotlivo";
-    batchField("delete").disabled=!usable||!n;
-    batchField("delete").textContent="Odstrániť vybrané ("+n+")";
+    batchField("delete").disabled=!usable||!n||archiveBusy||jobs.some(j=>!canArchiveJob(j));
+    batchField("delete").textContent="Odobrať označené ("+n+")";
     batchField("clear").disabled=!usable||!n;
     batchField("total").textContent="Označené "+n+(n>matched?" · z toho staršie "+(n-matched):"");
     batchField("settings").hidden=!n;
@@ -1732,6 +1857,15 @@ let lastPhotos="", previewTicket=0;
       el.closest(".photo-card").classList.toggle("batch-picked",el.checked);
     }
     batchOptions("ref_id",state.refs.map(r=>option(r.id,modelLabel(r),"")).join(""));
+    const newest=String(state.last_photo_batch||"");
+    const prefill=!!n&&!!newest&&defaultGroupApplied!==newest&&jobs.every(j=>j.photo_batch===newest);
+    if(prefill){
+      const sameModel=new Set(jobs.map(j=>String(j.ref_id||"")));
+      batchField("ref_id").value=photoModelFilter||(sameModel.size===1?[...sameModel][0]:"");
+      batchField("provider").value="kie_seedream_55";
+      batchField("count").value="3";
+      batchField("photo_format").value="post";
+    }
     const rid=batchField("ref_id").value;
     const shared=rid||((new Set(jobs.map(j=>j.ref_id))).size===1?jobs[0]?.ref_id:"");
     const clothes=shared?wardrobeFor({ref_id:shared}):[];
@@ -1746,6 +1880,7 @@ let lastPhotos="", previewTicket=0;
     const provider=batchField("provider").value,format=batchField("photo_format").value;
     const sizes=["2K","3K","4K"].filter(size=>jobs.every(j=>resolutionsFor(provider||j.provider,format||j.photo_format||"original").includes(size)));
     batchOptions("kie_resolution",sizes.map(size=>option(size,size,"")).join(""));
+    if(prefill){batchField("kie_resolution").value=sizes.includes("3K")?"3K":"";defaultGroupApplied=newest;}
     const notes=[];
     if(mixed)notes.push("Pre konkrétny outfit zvoľ jednu modelku.");
     if(rid&&!outfit&&jobs.some(j=>j.ref_id!==rid&&j.outfit&&!["reel","reference"].includes(j.outfit)))notes.push("Pri zmene modelky sa pôvodný šatník nahradí oblečením zo zdroja.");
@@ -1761,10 +1896,11 @@ let lastPhotos="", previewTicket=0;
     $("photo-run").textContent="Spustiť vybrané ("+n+")";
     disable($("photo-run"),!usable||!n||changed||!runnable);
     $("photo-run").title=!n?"Vyber aspoň jednu scénu.":changed?"Použi alebo resetuj spoločné nastavenia.":!runnable?"Doplň modelku a generovanie pre všetky vybrané scény.":"Spustiť iba označené scény";
+    photoArchiveControls();
   }
   batchField("all").onchange=e=>{
     photoSelection.clear();
-    if(e.target.checked)for(const j of lastDrafts(state.photos))photoSelection.add(j.id);
+    if(e.target.checked)for(const j of lastDrafts(filteredPhotoJobs()))photoSelection.add(j.id);
   };
   batchField("clear").onclick=()=>{photoSelection.clear();photoBatchControls()};
   batchField("reset").onclick=()=>{resetBatch();photoBatchControls()};
@@ -1781,16 +1917,10 @@ let lastPhotos="", previewTicket=0;
     }catch(err){toast(errorText(err),true)}
     finally{batchBusy=false;photoBatchControls()}
   }
-  batchField("delete").onclick=()=>withPhotoSelection(async ids=>{
-    const chosen=batchTargets(state.photos);
-    const older=chosen.length-lastDrafts(chosen).length;
-    const note="Počet označených fotiek je "+ids.length+"."+(older?" Z toho starších "+older+".":"")+" Odstránia sa iba zo zoznamu úloh. Pôvodné súbory ostanú zachované.";
-    if(!await confirmAction("Odstrániť označené fotky?",note,"Odstrániť"))return;
-    if(incomingGroup||photoSelection.size!==ids.length||!ids.every(id=>photoSelection.has(id)))return;
-    await api("/api/photo-delete",{method:"POST",body:{ids}});
-    photoSelection.clear();resetBatch();revision++;lastPhotos="";await refresh();
-    toast("Odstránené zo zoznamu · "+ids.length);
-  });
+  batchField("delete").onclick=async()=>{if(!await photoSave)return;return archiveSelected([...photoSelection],batchField("delete"));};
+  $("photo-remove-selected").onclick=async()=>{if(!await photoSave)return;return archiveSelected([...photoSelection,...photoArchiveSelection],$("photo-remove-selected"));};
+  $("photo-select-other").onclick=()=>{const ids=[...$("photo-list").querySelectorAll("[data-photo-archive-pick]:not([disabled])")].map(e=>e.dataset.photoArchivePick),all=ids.every(id=>photoArchiveSelection.has(id));for(const id of ids){if(all)photoArchiveSelection.delete(id);else photoArchiveSelection.add(id)}photoArchiveControls()};
+  $("photo-archive-clear").onclick=()=>{photoSelection.clear();photoArchiveSelection.clear();resetBatch();photoBatchControls()};
   batchField("apply").onclick=()=>withPhotoSelection(async ids=>{
     const patch=batchPatch();
     if(!Object.keys(patch).length||patch.modifiers==="")return;
@@ -1803,8 +1933,8 @@ let lastPhotos="", previewTicket=0;
   function photoGoTop(){if(page==="photos")window.scrollTo(0,0)}
   function splitPhotoGallery(photos){
     const ordered=[...photos].sort((a,b)=>(b.photo_order||0)-(a.photo_order||0)||Number(!!b.photo_pinned)-Number(!!a.photo_pinned));
-    const recent=ordered.slice(0,5),archive=[];
-    for(const job of ordered.slice(5)){
+    const recent=[],archive=[];
+    for(const job of ordered){
       if(job.state==="done"&&job.variants?.some(v=>v.state==="done"&&safeMedia(v.output_url)))archive.push(job);
       else recent.push(job);
     }
@@ -1814,7 +1944,7 @@ let lastPhotos="", previewTicket=0;
     return jobs.flatMap(j=>j.variants.filter(v=>v.state==="done"&&v.index>0&&safeMedia(v.output_url)).map(v=>{
       const src=safeMedia(v.output_url);
       return '<article class="archive-photo" data-id="'+escape(j.id)+'"><a class="archive-image" href="'+escape(src)+'" target="_blank" rel="noopener" title="'+escape(j.name)+'"><img loading="lazy" src="'+escape(src)+'" alt="'+escape(j.name)+'"></a>'+
-        '<div class="archive-actions">'+(!j.face_repair?'<button type="button" class="btn btn-sm" data-remix="'+v.index+'">Znova s úpravami</button>':'')+'<button type="button" class="btn btn-primary btn-sm" data-carousel="'+v.index+'">Carousel</button></div></article>';
+        '<div class="archive-meta"><strong title="'+escape(j.name)+'">'+escape(j.name)+'</strong><span>'+escape(j.photo_format==="post"?"Post 4:5":j.photo_format==="story"?"Story 9:16":"Originál")+'</span><span class="pill success">Hotová</span></div><div class="archive-actions">'+(!j.face_repair?'<button type="button" class="btn btn-sm" data-remix="'+v.index+'">Upraviť</button>':'')+'<button type="button" class="btn btn-primary btn-sm" data-carousel="'+v.index+'">Carousel</button><a class="btn btn-sm" href="'+escape(src)+'" download>Stiahnuť</a></div></article>';
     })).join("");
   }
   function renderPhotos(){
@@ -1822,15 +1952,18 @@ let lastPhotos="", previewTicket=0;
     initTemplates();
     const list=$("photo-list");
     photoBatchControls();
-    const sig=JSON.stringify([state.photos,state.refs,refNames,archiveDetails,state.last_photo_batch]);
+    modelFilters();syncModelChips();
+    const gallery=filteredPhotoJobs();
+    $("photo-gallery-count").textContent=gallery.reduce((n,j)=>n+variants(j).filter(v=>v.state==="done"&&safeMedia(v.output_url)).length,0)+" hotových";
+    const sig=JSON.stringify([gallery,state.refs,refNames,archiveDetails,state.last_photo_batch,photoModelFilter]);
     if(sig===lastPhotos||photoPress||list.contains(document.activeElement)&&!document.activeElement.hasAttribute("data-batch-pick")&&["SELECT","TEXTAREA","INPUT"].includes(document.activeElement.tagName))return;
     lastPhotos=sig;
-    const visible=page==="photos",oldY=window.scrollY,oldX=list.querySelector(".photo-archive-track")?.scrollLeft||0;
+    const visible=page==="photos",oldY=window.scrollY,oldX=list.querySelector(".photo-archive-track")?.scrollTop||0;
     const anchor=visible&&oldY>120?[...list.querySelectorAll(".photo-card[data-id],.photo-archive")].find(el=>el.getBoundingClientRect().bottom>90):null;
     const anchorKey=anchor?.dataset.id||anchor?.id||"",anchorTop=anchor?.getBoundingClientRect().top||0;
     const previousOpen=list.querySelector(".previous-drafts")?.open;
     const opened=new Set([...list.querySelectorAll("details[open]")].map(el=>(el.closest("[data-id]")?.dataset.id||"")+el.querySelector("summary").textContent));
-    const {recent,archive}=splitPhotoGallery(state.photos);
+    const {recent,archive}=splitPhotoGallery(gallery);
     const renderCard=j=>{
       const disabled=started(j)?"disabled":"";
       const fastAllowed=imageModels.has(j.provider);
@@ -1839,10 +1972,11 @@ let lastPhotos="", previewTicket=0;
       const photoUrl=safeMedia(j.generated_url)||safeMedia(j.variants.find(v=>safeMedia(v.output_url))?.output_url);
       return `<article class="photo-card ${disabled?"frozen-job":"draft-job"}" data-id="${j.id}"><div class="photo-line">
         <a target="_blank" href="${safeMedia(j.source_url)}"><img src="${safeMedia(j.source_url)}" alt="Scéna"></a>
-        <div>${batchEligible(j)?`<label class="batch-pick"><input type="checkbox" data-batch-pick="${escape(j.id)}" aria-label="Vybrať scénu ${escape(j.name)}"> Vybrať</label>`:""}<strong>${escape(j.name)}</strong><p>${pill(j.state,{...JOB_LABELS,analyzing:["Analýza obrázka","working"]})} · ${photoDone}/${j.count} hotových</p><p>${escape(j.stage)}</p></div>
+        <div>${batchEligible(j)?`<label class="batch-pick"><input type="checkbox" data-batch-pick="${escape(j.id)}" aria-label="Vybrať scénu ${escape(j.name)}"> Vybrať</label>`:canArchiveJob(j)?`<label class="batch-pick"><input type="checkbox" data-photo-archive-pick="${escape(j.id)}" aria-label="Vybrať na odobratie ${escape(j.name)}"> Vybrať</label>`:""}<strong>${escape(j.name)}</strong><p>${pill(j.state,{...JOB_LABELS,analyzing:["Analýza obrázka","working"]})} · ${photoDone}/${j.count} hotových</p><p>${escape(j.stage)}</p></div>
         <div class="button-row">${["done","partial","error"].includes(j.state)&&!j.face_repair?'<button type="button" class="btn btn-primary" data-copy-job>Znova s úpravami</button>':""}${j.carousel&&!j.photo_pinned?'<button type="button" class="btn btn-sm" data-photo-top>Presunúť karusel hore</button>':""}${fastAllowed?'<button class="btn btn-sm" data-action="job-preview">Náhľad promptu</button>':""}${photoUrl?'<a class="btn btn-sm" target="_blank" rel="noopener" href="'+photoUrl+'">Otvoriť výsledok</a>':""}${j.folder?'<button class="btn btn-sm" data-action="open-job-folder">Úloha</button>'+(j.sorted_media?'<button class="btn btn-sm" data-action="show-desktop">Fotky modelky</button>':"")+'':""}
         ${fastAllowed&&["error","partial"].includes(j.state)?'<button class="btn" data-action="retry">Zopakovať</button>':""}
-        ${!ACTIVE.has(j.state)&&!["paused","uncertain"].includes(j.state)?'<button class="btn btn-sm" data-action="delete-job">Odobrať</button>':""}</div></div>
+        ${canArchiveJob(j)?'<button class="btn btn-sm" data-action="delete-job">Odobrať</button>':""}</div></div>
+        <details class="photo-editor-fold"><summary>Nastavenia série</summary>
         ${disabled?'<details class="settings-fold"><summary>Nastavenia · '+escape(imageModels.get(j.provider)||j.provider||"")+' · '+escape(j.kie_resolution||"")+' · '+escape(outfitName(j))+'</summary>':""}
         <div class="photo-fields">
         <label class="field">Modelka<select data-photo="ref_id" ${j.carousel?"disabled":disabled}>${option("","Vybrať modelku",j.ref_id)}${state.refs.map(r=>option(r.id,modelLabel(r,r.id===j.ref_id?j:null),j.ref_id)).join("")}</select></label>
@@ -1855,7 +1989,7 @@ let lastPhotos="", previewTicket=0;
         ${fastAllowed&&!disabled?'<p>Generovanie čerpá kredity KIE.AI. Pri formáte IG sa uloží aj originál.</p>':""}
         ${j.provider==="kie_seedream_55"?'<p>Seedream 5.5 · Každá referencia môže mať najviac 10 MB. Pre 3K vyber IG príspevok alebo Story. Pri 4:5 sa výstup 3:4 oreže.</p>':""}
         ${!disabled?`<label class="field">Vlastné pokyny pre túto sériu (voliteľné)<textarea rows="2" maxlength="1500" data-photo="modifiers" placeholder="Napr. pohľad mimo objektívu alebo záber mierne zhora">${escape(j.modifiers||"")}</textarea></label>`:escape(j.modifiers||"")}
-        ${disabled?"</details>":""}
+        ${disabled?"</details>":""}</details>
         ${j.state==="error"&&j.error?.includes("503")&&j.analysis_prompt&&!j.analysis&&j.variants.every(v=>v.state==="pending"&&!v.job_id&&!v.output_url)?'<div><button type="button" class="btn btn-primary" data-flash-retry>Skúsiť cez Gemini 3.8 Flash</button></div>':""}
         ${j.error?'<p class="variant-error">'+escape(j.error)+'</p>':""}
         ${fastAllowed&&ready(j)&&j.state!=="queued"?'<div><button class="btn btn-dark" data-single="'+j.id+'">'+(j.carousel?"Spustiť tento carousel":"Spustiť túto sériu")+'</button></div>':""}
@@ -1872,16 +2006,16 @@ let lastPhotos="", previewTicket=0;
       (rest.length?heading("Ostatné úlohy",rest.length)+cards(rest):"");
     const archiveHtml=archivedPhotoTiles(archive);
     const archiveCount=archive.reduce((n,j)=>n+j.variants.filter(v=>v.state==="done"&&v.index>0&&safeMedia(v.output_url)).length,0);
-    list.innerHTML=recentHtml||'<div class="photo-empty">Presuň sem obrázky alebo klikni na + Pridať obrázky.</div>';
+    list.innerHTML=recentHtml||(!archiveHtml?'<div class="photo-empty">Pridaj fotky alebo zmeň filter modelky.</div>':"");
     if(archiveHtml){
-      list.insertAdjacentHTML("beforeend",'<section class="photo-archive" id="photo-archive"><div class="photo-section-title"><div><h2>Staršie fotografie</h2><p class="muted">'+archiveCount+' fotografií · posúvaj galériu do strán</p></div><div class="archive-nav"><button type="button" class="btn btn-sm" data-archive-scroll="-1" aria-label="Predchádzajúce fotografie">‹</button><button type="button" class="btn btn-sm" data-archive-scroll="1" aria-label="Nasledujúce fotografie">›</button></div></div><div class="photo-archive-track" tabindex="0" aria-label="Staršie fotografie">'+archiveHtml+'</div><button type="button" class="btn btn-quiet btn-sm" data-archive-details aria-expanded="'+archiveDetails+'">'+(archiveDetails?'Skryť podrobnosti starších úloh':'Zobraziť podrobnosti starších úloh')+'</button>'+(archiveDetails?'<div class="photo-archive-expanded">'+archive.map(renderCard).join("")+'</div>':'')+'</section>');
+      list.insertAdjacentHTML("afterbegin",'<section class="photo-archive" id="photo-archive"><div class="photo-section-title"><div><h2>Hotové fotografie</h2><p class="muted">'+archiveCount+' fotografií · najnovšie navrchu</p></div><div class="archive-nav"><button type="button" class="btn btn-sm" data-archive-scroll="-1" aria-label="Predchádzajúce fotografie">‹</button><button type="button" class="btn btn-sm" data-archive-scroll="1" aria-label="Nasledujúce fotografie">›</button></div></div><div class="photo-archive-track" tabindex="0" aria-label="Hotové fotografie">'+archiveHtml+'</div><button type="button" class="btn btn-quiet btn-sm" data-archive-details aria-expanded="'+archiveDetails+'">'+(archiveDetails?'Skryť podrobnosti hotových úloh':'Zobraziť podrobnosti hotových úloh')+'</button>'+(archiveDetails?'<div class="photo-archive-expanded">'+archive.map(renderCard).join("")+'</div>':'')+'</section>');
     }
     for(const el of list.querySelectorAll("details"))el.open=opened.has((el.closest("[data-id]")?.dataset.id||"")+el.querySelector("summary").textContent);
     const oldDrafts=list.querySelector(".previous-drafts");
     if(oldDrafts)oldDrafts.open=previousOpen??(!latest.length&&!incomingGroup);
     photoBatchControls();
     const track=list.querySelector(".photo-archive-track");
-    if(track)track.scrollLeft=oldX;
+    if(track)track.scrollTop=oldX;
     if(visible&&anchorKey){
       const target=[...list.querySelectorAll(".photo-card[data-id],.photo-archive")].find(el=>(el.dataset.id||el.id)===anchorKey);
       if(target)window.scrollTo(0,Math.max(0,window.scrollY+target.getBoundingClientRect().top-anchorTop));
@@ -1895,6 +2029,9 @@ let lastPhotos="", previewTicket=0;
   window.addEventListener("pointercancel",()=>{photoPress=false});
   let photoSave=Promise.resolve(true);
   $("photo-list").onchange=e=>{
+    if(e.target.hasAttribute("data-photo-archive-pick")){
+      const id=e.target.dataset.photoArchivePick;if(!batchBusy&&!archiveBusy&&e.target.checked&&canArchiveJob(getJob(id)))photoArchiveSelection.add(id);else photoArchiveSelection.delete(id);photoArchiveControls();return;
+    }
     if(e.target.hasAttribute("data-batch-pick")){
       const id=e.target.dataset.batchPick;
       if(!batchBusy&&e.target.checked&&state.photos.some(j=>j.id===id&&batchEligible(j)))photoSelection.add(id);
@@ -1913,7 +2050,7 @@ let lastPhotos="", previewTicket=0;
   async function runPhotos(id,ids=null){
     if(!await photoSave)return;
     const data=await api("/api/state");
-    const jobs=data.jobs.filter(j=>j.kind==="image"&&(ids?ids.includes(j.id)&&batchEligible(j):id&&j.id===id)&&ready(j)&&j.state!=="queued"&&imageModels.has(j.provider));
+    const jobs=data.jobs.filter(j=>!j.archived_at&&j.kind==="image"&&(ids?ids.includes(j.id)&&batchEligible(j):id&&j.id===id)&&ready(j)&&j.state!=="queued"&&imageModels.has(j.provider));
     if(ids&&(!ids.length||jobs.length!==ids.length))return toast("Niektorá označená scéna už nie je pripravená. Skontroluj výber.",true);
     if(!jobs.length)return toast("Pridaj scénu a vyber modelku.",true);
     const kieNote=jobs.map(j=>kieCost(j.provider,j.kie_resolution||"2K",variants(j).filter(v=>v.state!=="done"&&!v.job_id).length,j.photo_format||"original")).join("")+" Carousel posiela iba pôvodnú hotovú fotku ako pevnú predlohu. Ostatné fotky používajú nastavené referencie.";
@@ -1941,7 +2078,7 @@ let lastPhotos="", previewTicket=0;
     const b=e.target.closest("button");if(!b)return;
     if(b.hasAttribute("data-archive-scroll")){
       const track=$("photo-list").querySelector(".photo-archive-track");
-      if(track)track.scrollBy({left:Number(b.dataset.archiveScroll)*Math.max(180,track.clientWidth*.8),behavior:"smooth"});
+      if(track)track.scrollBy({top:Number(b.dataset.archiveScroll)*Math.max(180,track.clientHeight*.8),behavior:"smooth"});
       return;
     }
     if(b.hasAttribute("data-archive-details")){
@@ -2424,7 +2561,7 @@ let lastPhotos="", previewTicket=0;
           <div class="talk-copy">
             <h3>${escape(j.lang)} · ${escape(profiles[j.profile])} · ${escape(j.seconds)} s · ${hf?"Higgsfield MCP":viaKie(j)?"KIE.AI":"Neznámy poskytovateľ"}</h3>
             <p>${escape(j.name)} · ${escape(j.stage||j.state)}</p>
-            ${j.desktop_path?`<p>Uložené na ploche · ${escape(j.model_dir)} / ${escape(j.lang)}</p>`:""}
+            ${j.desktop_path?`<p>Uložené vo výstupoch · ${escape(j.model_dir)} / ${escape(j.lang)}</p>`:""}
             ${spoken?`<div class="talk-spoken">${escape(spoken)}</div>`:""}
             ${j.state==="ready"&&pinned?`<p>Vzorka hlasu uložená pri príprave</p><audio controls preload="none" style="height:36px;width:min(100%,310px)" src="${escape(pinned)}" aria-label="Vzorka hlasu ${escape(j.lang)}"></audio>`:""}
             ${j.error?`<p class="talk-error">${escape(j.error)}</p>`:""}
@@ -2562,6 +2699,21 @@ let lastPhotos="", previewTicket=0;
   })();
 
 
+  const mediaHover=document.createElement("div");mediaHover.className="media-hover-preview";mediaHover.hidden=true;mediaHover.setAttribute("aria-hidden","true");document.body.append(mediaHover);
+  let previewOrigin=null,previewPinned=false;
+  const previewSelector='[data-preview-url],#page-photos .photo-line>a img,#page-photos .result-item img,#page-photos .archive-image img,#page-photos .wear-thumb img,.finished-card-media img,.jobs-table .source-thumb img';
+  function previewTarget(e){return e?.closest?.(previewSelector)||(e?.matches?.('a,button')?e.querySelector(previewSelector):null);}
+  function closeMediaPreview(){mediaHover.hidden=true;mediaHover.replaceChildren();previewOrigin=null;previewPinned=false;}
+  function positionMediaPreview(target){const r=target.getBoundingClientRect(),width=Math.min(300,window.innerWidth-24),height=Math.min(380,window.innerHeight-24);let x=r.right+12;if(x+width>innerWidth-12)x=r.left-width-12;if(x<12)x=Math.max(12,(innerWidth-width)/2);const y=Math.max(12,Math.min(innerHeight-height-12,r.top));Object.assign(mediaHover.style,{left:x+"px",top:y+"px",width:width+"px",height:height+"px"});}
+  function openMediaPreview(target,pinned=false){const url=safeMedia(target?.dataset?.previewUrl||target?.currentSrc||target?.src);if(!url)return;const video=/\.(mp4|mov|m4v|webm)(?:$|[?#])/i.test(url);if(previewOrigin===target&&!mediaHover.hidden){positionMediaPreview(target);return;}closeMediaPreview();previewOrigin=target;previewPinned=pinned;const media=document.createElement(video?"video":"img");if(video){media.preload="metadata";media.muted=true;media.playsInline=true;media.addEventListener("loadedmetadata",()=>{try{if(media.duration>.1)media.currentTime=.1}catch{}})}else media.alt="Zväčšený náhľad";media.src=url;media.addEventListener("error",closeMediaPreview,{once:true});mediaHover.append(media);positionMediaPreview(target);mediaHover.hidden=false;}
+  document.addEventListener("pointerover",e=>{if(e.pointerType==="touch"||previewPinned)return;const target=previewTarget(e.target);if(target&&!target.contains(e.relatedTarget))openMediaPreview(target)});
+  document.addEventListener("pointerout",e=>{if(!previewPinned&&previewOrigin&&previewOrigin.contains(e.target)&&!previewOrigin.contains(e.relatedTarget))closeMediaPreview()});
+  document.addEventListener("focusin",e=>{const target=previewTarget(e.target);if(target&&e.target.matches(":focus-visible"))openMediaPreview(target)});
+  document.addEventListener("focusout",e=>{if(!previewPinned&&previewOrigin&&!previewOrigin.contains(e.relatedTarget))closeMediaPreview()});
+  document.addEventListener("pointerdown",e=>{if(e.pointerType!=="touch")return;const target=previewTarget(e.target);if(target?.hasAttribute("data-preview-url")){if(previewOrigin===target&&previewPinned)closeMediaPreview();else openMediaPreview(target,true)}else closeMediaPreview()});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!mediaHover.hidden)closeMediaPreview()});
+  window.addEventListener("scroll",()=>{if(previewOrigin)closeMediaPreview()},{passive:true,capture:true});
+  window.addEventListener("hashchange",closeMediaPreview);window.addEventListener("resize",closeMediaPreview);
   setPage();
   renderControls();
   void refresh();

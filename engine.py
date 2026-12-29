@@ -570,6 +570,8 @@ class Engine:
         self.root=Path(root).resolve()
         self.data=self.root/'data'
         self.data.mkdir(exist_ok=True)
+        from diagnostic_log import DiagnosticLog
+        self.diagnostic_log=DiagnosticLog(self.data)
         self.file=self.data/'studio.json'
         self.lock=threading.RLock()
         self.active=set()
@@ -604,6 +606,7 @@ class Engine:
         if self.db['config']['output_dir']=='Vystupy':
             self.db['config']['output_dir']=str(self.root/'Vystupy')
         for j in self.db['jobs']:
+            if j.get('archived_at'): continue
             if j.get('kind')=='image':
                 if j.get('provider')=='openai' and j['state'] in ('ready','error','partial','paused') and not j.get('sending') and not any(v.get('job_id') for v in j['variants']):
                     j.update(provider=kie.GPT26,kie_resolution=j.get('kie_resolution','2K'))
@@ -687,14 +690,76 @@ class Engine:
             tmp=self.file.with_suffix('.tmp')
             tmp.write_text(json.dumps(self.db,ensure_ascii=False),encoding='utf8')
             os.replace(tmp,self.file)
+            diagnostic=getattr(self,'diagnostic_log',None)
+            if diagnostic is not None:
+                diagnostic.observe(self.db,self._diagnostic_bridge_state)
+
+    def _diagnostic_bridge_state(self,job):
+        # Read only the local receipt already maintained by bridge_status_sync.
+        try:
+            result=bridge_status.read(self.data,job.get('bridge_batch_id',''))
+            status=result.get('status')
+            return 'bridge_'+status if status in ('queued','sent','running','review_required','failed','held','blocked','finished') else 'bridge_pending'
+        except Exception:return 'bridge_pending'
+
+    def archive_eligible(self,j):
+        if j.get('archived_at') or j.get('kind') not in ('video','image') or j.get('id') in self.active or j.get('state') in ACTIVE:
+            return False
+        # Speech children may still be preparing or submitting on this PC.
+        poll=getattr(self,'talk_poll',set())
+        if any(t.get('parent_id')==j.get('id') and (t.get('id') in poll or t.get('state') in ('preparing','submitting')) for t in self.db.get('talk_jobs',[])):
+            return False
+        if j.get('bridge_batch_id'):
+            from recovery import is_busy
+            if is_busy(j['bridge_batch_id']):return False
+        return True
+
+    def archive_jobs(self,ids,restore=False):
+        """Atomic reversible workspace operation: no media, provider or queue effects."""
+        check(isinstance(ids,list) and 1<=len(ids)<=1000 and all(isinstance(i,str) and i for i in ids) and len(ids)==len(set(ids)), 'Neplatný výber.')
+        with self.lock:
+            jobs=[self.find(i) for i in ids]
+            for j in jobs:
+                if restore:
+                    check(j.get('archived_at') and j['id'] not in self.active and j.get('state') not in ACTIVE,'Úlohu teraz nemožno obnoviť. Nič sa nezmenilo.')
+                else:
+                    check(self.archive_eligible(j),'Niektorá úloha sa spracúva, čaká v lokálnom rade alebo je už v archíve. Nič sa nezmenilo.')
+            previous=[('archived_at' in j,j.get('archived_at')) for j in jobs]
+            now=int(time.time())
+            try:
+                for j in jobs:
+                    if restore:j.pop('archived_at',None)
+                    else:j['archived_at']=now
+                self.save()
+            except Exception:
+                for j,(had,old) in zip(jobs,previous):
+                    if had:j['archived_at']=old
+                    else:j.pop('archived_at',None)
+                raise
+            return {'restored':len(jobs)} if restore else {'archived':len(jobs),'removed':len(jobs)}
+
+    def find_live_job(self,id):
+        j=self.find(id)
+        check(not j.get('archived_at'),'Úloha je v archíve. Najprv ju obnov.')
+        return j
 
     def state(self):
         from bridge_batch import bridge_ready
         d=self.db
         c=d['config'].copy()
         for k in ['openai','kie']: c[k+'_set']=bool(self.keys.get(k))
-        return dict(version='2.10.51',last_photo_batch=d.get('last_photo_batch',''),voices=d.get('voices',{}),talk_jobs=d.get('talk_jobs',[]),frame_styles=d.get('frame_styles',{}),launcher_available=True,corrected_frame=True,reissue_frame=False,bridge_ready=bridge_ready(),bridge_profile2_ready=bool(bridge_event.deployment(self.data,'p2')),config=c,refs=d['refs'],jobs=[{k:v for k,v in bridge_status.visible_job(self.data,j).items() if k not in ('analysis','templates')} for j in d['jobs']],templates=d['templates'],template_defaults=DEFAULTS,
-            running=bool(self.active or self.talk_poll),paused=any(j['state']=='paused' or j.get('stop') for j in d['jobs']),connection=self.connection)
+        visible=[j for j in d['jobs'] if not j.get('archived_at')]
+        archived=[j for j in d['jobs'] if j.get('archived_at')]
+        archived_ids={j['id'] for j in archived}
+        def view(j):
+            row={k:v for k,v in bridge_status.visible_job(self.data,j).items() if k not in ('analysis','templates')}
+            row['archive_eligible']=self.archive_eligible(j)
+            return row
+        def archive_view(j):
+            row=bridge_status.visible_job(self.data,j)
+            return {k:row.get(k,j.get(k)) for k in ('id','name','kind','ref_id','state','stage','archived_at')}
+        return dict(version='2.10.53',last_photo_batch=d.get('last_photo_batch',''),voices=d.get('voices',{}),talk_jobs=[t for t in d.get('talk_jobs',[]) if t.get('parent_id') not in archived_ids],frame_styles=d.get('frame_styles',{}),launcher_available=True,corrected_frame=True,reissue_frame=False,bridge_ready=bridge_ready(),bridge_profile2_ready=bool(bridge_event.deployment(self.data,'p2')),config=c,refs=d['refs'],jobs=[view(j) for j in visible],archived_jobs=[archive_view(j) for j in archived],templates=d['templates'],template_defaults=DEFAULTS,
+            running=bool(self.active or self.talk_poll),paused=any(j['state']=='paused' or j.get('stop') for j in visible),connection=self.connection)
 
     def probe(self):
         try: self.connection=self.hf.probe()
@@ -725,7 +790,25 @@ class Engine:
         db=self.db
         c=db['config']
         out={}
-        if op in ('photo-batch','photo-delete'):
+        if op in ('archive-jobs','restore-jobs'):
+            return self.archive_jobs(d.get('ids'),restore=op=='restore-jobs')
+        if op=='delete-job':
+            return self.archive_jobs([d.get('id')])
+        if op=='photo-delete':
+            ids=d.get('ids')
+            check(isinstance(ids,list) and 1<=len(ids)<=1000 and all(isinstance(i,str) for i in ids) and len(ids)==len(set(ids)))
+            check(all(self.find(i).get('kind')=='image' for i in ids),'Vyber iba fotografie.')
+            return self.archive_jobs(ids)
+        # Every mutation or generation path using an existing job requires it to be visible.
+        if op in ('job','frame','grade-save','grade-continue','corrected-frame','bridge-dry-run','bridge-queue','photo-copy','carousel','photo-top','photo-cover','retry') or (op=='preview' and d.get('id')):
+            self.find_live_job(d.get('id'))
+        if op=='corrected-frame':self.find_live_job(d.get('photo'))
+        if op in ('talk-send','talk-check'):
+            parent=self.find(d.get('id'),'talk_jobs').get('parent_id')
+            if parent:self.find_live_job(parent)
+        if op=='run' and d.get('ids'):
+            for ident in d['ids']:self.find_live_job(ident)
+        if op=='photo-batch':
             # Validate changes on detached copies. Commit once, preserving existing job objects.
             import copy
             ids,patch=d.get('ids'),d.get('patch')
@@ -734,20 +817,11 @@ class Engine:
                 check(isinstance(patch,dict) and patch and not set(patch)-{'ref_id','provider','count','outfit','kie_resolution','photo_format','photo_preparation','modifiers'})
                 check('count' not in patch or type(patch['count']) is int)
                 check('ref_id' not in patch or patch['ref_id'])
-            originals=[self.find(i) for i in ids]
+            originals=[self.find_live_job(i) for i in ids]
             for j in originals:
                 check(j['kind']=='image' and j['state']=='ready' and j['id'] not in self.active and not any(j.get(k) for k in ('carousel','face_repair','sending','generated_url','first_image_task','templates'))
                       and all(v.get('state')=='pending' and not v.get('job_id') and not v.get('output_url') for v in j['variants']),
                       'Vyber iba nové, ešte nespustené fotky. Nastavenia zostali nezmenené.')
-            if op=='photo-delete':
-                previous=db['jobs']
-                selected=set(ids)
-                db['jobs']=[j for j in previous if j['id'] not in selected]
-                try:self.save()
-                except Exception:
-                    db['jobs']=previous
-                    raise
-                return {'removed':len(ids)}
             trial=copy.copy(self)
             drafts=copy.deepcopy(originals)
             trial.db=dict(db,jobs=drafts)
@@ -773,10 +847,8 @@ class Engine:
             for j in jobs:
                 view=bridge_status.visible_job(self.data,j)
                 check(j.get('kind')=='video' and j['id'] not in self.active and view.get('state') in ('done','bridge_finished') and view.get('variants') and all(v.get('state')=='done' for v in view['variants']), 'Niektoré video ešte nie je potvrdené ako dokončené. Nič sa neodstránilo.')
-            # Atomic list-only deletion. Output/source files and remote history are not touched.
-            db['jobs']=[j for j in db['jobs'] if j['id'] not in set(ids)]
-            self.save()
-            return {'removed':len(ids)}
+            # Legacy endpoint now has the same reversible archive semantics.
+            return self.archive_jobs(ids)
         if op=='grade-default':
             ref=self.find(d['id'],'refs')
             name=d.get('name')
@@ -797,7 +869,7 @@ class Engine:
                     for r in db['refs']:
                         if r.get('default_grade')==name:r['default_grade']=''
                     for row in db['jobs']:
-                        if row.get('frame_look')=='style:'+name and row['state'] in ('ready','needs_frame'):
+                        if not row.get('archived_at') and row.get('frame_look')=='style:'+name and row['state'] in ('ready','needs_frame'):
                             row.update(frame_look='manual',review_frame=True)
                 else:presets[name]=values(d.get('values'))
                 self.save()
@@ -1064,6 +1136,11 @@ class Engine:
             video=kind=='video'
             group=d.get('photo_batch','')
             if group:check(kind=='scene' and isinstance(group,str) and re.fullmatch('[a-f0-9]{32}',group))
+            chosen=d.get('ref_id','')
+            if chosen:
+                check(kind!='ref' and isinstance(chosen,str),'Neplatná vybraná modelka.')
+                self.find(chosen,'refs')
+            initial_ref=chosen or (db['refs'][0]['id'] if db['refs'] else '')
             url=self.asset(self.data/id,b,video)
             out=dict(id=id,name=name)
             if kind=='ref':
@@ -1074,106 +1151,102 @@ class Engine:
                     if not j['ref_id'] and j['state'] in ('ready','needs_frame'): j['ref_id']=id
             else:
                 n=1 if video else 3
-                out.update(kind='video' if video else 'image',provider=kie.GPT26,source_url=url,ref_id=db['refs'][0]['id'] if db['refs'] else '',
+                out.update(kind='video' if video else 'image',provider=kie.GPT26 if video else kie.SEEDREAM,source_url=url,ref_id=initial_ref,
                     confirmed=not video,frame_time=0,duration=0,frame_url='',generated_url='',outfit='reel',mode='standard',count=n,
                     state='needs_frame' if video else 'ready',progress=0,stage='',error='',events=[],folder='',variants=variants(n))
                 if video:
                     measured,_=muse.inspect_video(self.path(url))
                     if measured>0:out['duration']=measured
                 if not video:
-                    out.update(photo_format='post',photo_preparation='detailed',kie_resolution='2K')
+                    out.update(photo_format='post',photo_preparation='detailed',kie_resolution='3K')
                     if group:
                         out['photo_batch']=group
                         db['last_photo_batch']=group
                     raise_photo(db['jobs'],out)
                 db['jobs'].append(out)
-        elif op in ['job','frame','delete-job']:
-            j=self.find(d['id'])
+        elif op in ['job','frame']:
+            j=self.find_live_job(d['id'])
             check(j['id'] not in self.active and j['state'] not in ACTIVE)
-            if op=='delete-job':
-                check(j['state'] not in ('paused','uncertain'))
-                db['jobs'].remove(j)
+            check(j['state'] in ('ready','needs_frame'))
+            out=j
+            if op=='frame':
+                start=float(d['time'])
+                duration=float(d['duration'])
+                check(j['kind']=='video' and 0<=start<=duration and 0<duration<86400)
+                j.update(frame_url=self.asset(self.data/uid(),b),frame_time=start,duration=duration,state='ready',confirmed=True)
             else:
-                check(j['state'] in ('ready','needs_frame'))
-                out=j
-                if op=='frame':
-                    start=float(d['time'])
-                    duration=float(d['duration'])
-                    check(j['kind']=='video' and 0<=start<=duration and 0<duration<86400)
-                    j.update(frame_url=self.asset(self.data/uid(),b),frame_time=start,duration=duration,state='ready',confirmed=True)
-                else:
-                    if d.get('ref_id'): self.find(d['ref_id'],'refs')
-                    patch={}
-                    if 'frame_look' in d:
-                        look=d['frame_look']
-                        check(j['kind']=='video' and isinstance(look,str) and (look in ('','manual','original') or
-                              (look.startswith('style:') and look[6:] in db.get('frame_styles',{}))),'Neznámy štýl úvodu.')
-                        patch.update(frame_look=look,review_frame=look=='manual')
-                    if 'review_frame' in d:
-                        check(j['kind']=='video' and type(d['review_frame'])==bool)
-                        patch['review_frame']=d['review_frame']
-                    if 'modifiers' in d:
-                        check(isinstance(d['modifiers'],str) and len(d['modifiers'])<=1500)
-                        patch['modifiers']=d['modifiers'].strip()
-                    for key,allowed in dict(count=[1,3,5,10],mode=['standard','lip_sync_dance'],provider=list(IMAGE_PROVIDERS)).items():
-                        if key in d:
-                            check(d[key] in allowed)
-                            patch[key]=d[key]
-                    if 'provider' in d:
-                        check(j['kind']=='image')
-                        if 'photo_preparation' not in d and patch['provider']!=j.get('provider'):
-                            if patch['provider'] in (kie.PROVIDER,kie.IDEOGRAM):
-                                patch['photo_preparation']='detailed'
-                            elif j.get('provider') not in IMAGE_PROVIDERS:
-                                patch['photo_preparation']='fast'
-                    if 'kie_resolution' in d:
-                        check(j['kind']=='image' and isinstance(d['kie_resolution'],str) and d['kie_resolution'] in (kie.RESOLUTIONS|{'3K'}))
-                        patch['kie_resolution']=d['kie_resolution']
-                    if 'photo_preparation' in d:
-                        check(j['kind']=='image' and d['photo_preparation'] in ('fast','detailed'))
-                        patch['photo_preparation']=d['photo_preparation']
-                    if j['kind']=='image' and patch.get('provider',j['provider']) not in FAST_PHOTO_PROVIDERS:
-                        check(d.get('photo_preparation')!='fast','Tento model potrebuje rozbor Gemini.')
-                        patch['photo_preparation']='detailed'
-                    if 'photo_format' in d:
-                        check(j['kind']=='image' and isinstance(d['photo_format'],str) and d['photo_format'] in (*FORMATS,'original'))
-                        patch['photo_format']=d['photo_format']
-                    if j['kind']=='image' and any(k in patch for k in ('provider','photo_format','kie_resolution')):
-                        model=patch.get('provider',j['provider'])
-                        ratio=kie.ratio_for_photo(patch.get('photo_format',j.get('photo_format','original')))
-                        allowed_sizes=kie.resolutions(model,ratio)
-                        if 'kie_resolution' in patch:
-                            check(patch['kie_resolution'] in allowed_sizes,'Nepodporované rozlíšenie pre zvolený model a formát.')
-                        elif j.get('kie_resolution','2K') not in allowed_sizes:
-                            patch['kie_resolution']='2K'
-                    if 'ref_id' in d: patch['ref_id']=d['ref_id']
-                    changed='ref_id' in patch and patch['ref_id']!=j.get('ref_id')
-                    choice=d.get('outfit',j.get('outfit','reel'))
-                    if changed and 'outfit' not in d and choice not in ('reel','reference'):choice='reel'
-                    if choice not in ('reel','reference'):
-                        closet_item(self.find(patch.get('ref_id',j.get('ref_id')),'refs'),choice)
-                    if j.get('face_repair'):check(choice=='reel','Pri oprave tváre zachovaj pôvodné oblečenie.')
-                    patch['outfit']=choice
-                    if j['kind']=='image':
-                        if d.get('face_repair') is True:
-                            check(choice=='reel' and j['name'].startswith('Úvod '))
-                            patch['face_repair']=True
-                        patch['photo_preparation']='fast' if (patch.get('face_repair') or j.get('face_repair')) and choice=='reel' else 'detailed'
-                    if 'count' in patch: patch['variants']=variants(int(patch['count']))
-                    if 'ref_id' in patch and patch['ref_id']!=j.get('ref_id'):
-                        j.pop('model_style',None)
-                    if 'speech' in d:
-                        check(j['kind']=='video' and not j.get('bridge_batch_id') and not j.get('first_image_task') and not j.get('generated_url'))
-                        patch['speech']=None if d['speech'] is None else talk.settings(d['speech'])
-                    if j['kind']=='video' and patch.get('mode',j.get('mode'))!='standard':
-                        patch['speech']=None
-                    j.update(patch)
+                if d.get('ref_id'): self.find(d['ref_id'],'refs')
+                patch={}
+                if 'frame_look' in d:
+                    look=d['frame_look']
+                    check(j['kind']=='video' and isinstance(look,str) and (look in ('','manual','original') or
+                          (look.startswith('style:') and look[6:] in db.get('frame_styles',{}))),'Neznámy štýl úvodu.')
+                    patch.update(frame_look=look,review_frame=look=='manual')
+                if 'review_frame' in d:
+                    check(j['kind']=='video' and type(d['review_frame'])==bool)
+                    patch['review_frame']=d['review_frame']
+                if 'modifiers' in d:
+                    check(isinstance(d['modifiers'],str) and len(d['modifiers'])<=1500)
+                    patch['modifiers']=d['modifiers'].strip()
+                for key,allowed in dict(count=[1,3,5,10],mode=['standard','lip_sync_dance'],provider=list(IMAGE_PROVIDERS)).items():
+                    if key in d:
+                        check(d[key] in allowed)
+                        patch[key]=d[key]
+                if 'provider' in d:
+                    check(j['kind']=='image')
+                    if 'photo_preparation' not in d and patch['provider']!=j.get('provider'):
+                        if patch['provider'] in (kie.PROVIDER,kie.IDEOGRAM):
+                            patch['photo_preparation']='detailed'
+                        elif j.get('provider') not in IMAGE_PROVIDERS:
+                            patch['photo_preparation']='fast'
+                if 'kie_resolution' in d:
+                    check(j['kind']=='image' and isinstance(d['kie_resolution'],str) and d['kie_resolution'] in (kie.RESOLUTIONS|{'3K'}))
+                    patch['kie_resolution']=d['kie_resolution']
+                if 'photo_preparation' in d:
+                    check(j['kind']=='image' and d['photo_preparation'] in ('fast','detailed'))
+                    patch['photo_preparation']=d['photo_preparation']
+                if j['kind']=='image' and patch.get('provider',j['provider']) not in FAST_PHOTO_PROVIDERS:
+                    check(d.get('photo_preparation')!='fast','Tento model potrebuje rozbor Gemini.')
+                    patch['photo_preparation']='detailed'
+                if 'photo_format' in d:
+                    check(j['kind']=='image' and isinstance(d['photo_format'],str) and d['photo_format'] in (*FORMATS,'original'))
+                    patch['photo_format']=d['photo_format']
+                if j['kind']=='image' and any(k in patch for k in ('provider','photo_format','kie_resolution')):
+                    model=patch.get('provider',j['provider'])
+                    ratio=kie.ratio_for_photo(patch.get('photo_format',j.get('photo_format','original')))
+                    allowed_sizes=kie.resolutions(model,ratio)
+                    if 'kie_resolution' in patch:
+                        check(patch['kie_resolution'] in allowed_sizes,'Nepodporované rozlíšenie pre zvolený model a formát.')
+                    elif j.get('kie_resolution','2K') not in allowed_sizes:
+                        patch['kie_resolution']='2K'
+                if 'ref_id' in d: patch['ref_id']=d['ref_id']
+                changed='ref_id' in patch and patch['ref_id']!=j.get('ref_id')
+                choice=d.get('outfit',j.get('outfit','reel'))
+                if changed and 'outfit' not in d and choice not in ('reel','reference'):choice='reel'
+                if choice not in ('reel','reference'):
+                    closet_item(self.find(patch.get('ref_id',j.get('ref_id')),'refs'),choice)
+                if j.get('face_repair'):check(choice=='reel','Pri oprave tváre zachovaj pôvodné oblečenie.')
+                patch['outfit']=choice
+                if j['kind']=='image':
+                    if d.get('face_repair') is True:
+                        check(choice=='reel' and j['name'].startswith('Úvod '))
+                        patch['face_repair']=True
+                    patch['photo_preparation']='fast' if (patch.get('face_repair') or j.get('face_repair')) and choice=='reel' else 'detailed'
+                if 'count' in patch: patch['variants']=variants(int(patch['count']))
+                if 'ref_id' in patch and patch['ref_id']!=j.get('ref_id'):
+                    j.pop('model_style',None)
+                if 'speech' in d:
+                    check(j['kind']=='video' and not j.get('bridge_batch_id') and not j.get('first_image_task') and not j.get('generated_url'))
+                    patch['speech']=None if d['speech'] is None else talk.settings(d['speech'])
+                if j['kind']=='video' and patch.get('mode',j.get('mode'))!='standard':
+                    patch['speech']=None
+                j.update(patch)
         elif op=='delete-ref':
             used=[j for j in db['jobs'] if j['ref_id']==d['id']]
             check(all(j['state'] in ('ready','needs_frame','done') for j in used),'Referenciu potrebuje nedokončená úloha.')
             db['refs'].remove(self.find(d['id'],'refs'))
             for j in used:
-                if j['state']!='done': j['ref_id']=''
+                if not j.get('archived_at') and j['state']!='done': j['ref_id']=''
         elif op=='settings':
             check(not self.active,'Počkaj na dokončenie rozbehnutých úloh.')
             cfg={k:d.get(k,c[k]) for k in c}
@@ -1211,11 +1284,11 @@ class Engine:
             os.startfile(str(folder))
         elif op=='pause':
             for j in db['jobs']:
-                if j['state']=='queued' and j['id'] not in self.active: j['state']='paused'
+                if not j.get('archived_at') and j['state']=='queued' and j['id'] not in self.active: j['state']='paused'
                 elif j['id'] in self.active: j['stop']=True
         elif op in ('run','retry'):
             retry=op=='retry'
-            jobs=[self.find(d['id'])] if retry else [j for j in db['jobs'] if (not d.get('ids') or j['id'] in d['ids']) and j['state'] in ('ready','paused')]
+            jobs=[self.find_live_job(d['id'])] if retry else [j for j in db['jobs'] if not j.get('archived_at') and (not d.get('ids') or j['id'] in d['ids']) and j['state'] in ('ready','paused')]
             check(jobs,'Žiadne pripravené úlohy.')
             if d.get('flash_retry'):
                 failed=jobs[0]
@@ -1332,7 +1405,7 @@ class Engine:
     def schedule(self):
         for j in self.db['jobs']:
             if len(self.active)>=self.db['config']['parallelism']: break
-            if j['state']=='queued' and j['id'] not in self.active:
+            if not j.get('archived_at') and j['state']=='queued' and j['id'] not in self.active:
                 self.active.add(j['id'])
                 threading.Thread(target=self.process,args=(j,),daemon=True).start()
 

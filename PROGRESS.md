@@ -1,3 +1,7 @@
+## ReelStudio 2.10.53
+
+Tmavý dizajn, archív označených úloh, poznámky pre každú modelku, diagnostický log a nové predvoľby fotiek (Seedream 5.5, 3, 4:5, 3K). Nové súbory rešpektujú nakonfigurované výstupné priečinky. Existujúce úlohy a médiá sa neodstraňujú.
+
 # Aktuálny stav – ReelStudio 2.10.51, 29. 12. 2026
 
 - Samostatný súkromný repozitár teraz obsahuje overenú zdrojovú verziu 2.10.51 z manifestu hlavného vydania Media Studio v0.7.0. Pred touto aktualizáciou mal main iba počiatočné dokumenty; žiadna novšia zdrojová vetva nebola prepísaná.

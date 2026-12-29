@@ -8,6 +8,9 @@ import desktop_export as export
 
 _guard=threading.Lock()
 _busy=set()
+
+def is_busy(batch_id):
+    with _guard:return batch_id in _busy
 UNKNOWN='Stav nie je jednoznačný. Nič sa neodoslalo.'
 BLOCK='Odmietnutý obsah. Dávka sa nebude opakovať.'
 STOP=re.compile(r'(?:Zastavené: |Chyba: |Nespustené[.:] )?(?:Pôvodná kontrola účtu zastavila dávku pred generovaním|(?:Technická chyba|Chyba prenosu|HTTP 503|Chyba nahrávania|Časový limit nahrávania)(?: pred odoslaním)?[.:, –-]+(?:Job|Úloha) (?:nebol|nebola) (?:odoslaný|odoslaná)(?: do Higgsfield)?)\.?',re.I)
@@ -45,6 +48,7 @@ def history(e,j,message):
     return dict(message=message)
 
 def verify(e,j,bid):
+    require(not j.get('archived_at'),'Úloha je v archíve. Najprv ju obnov.')
     require(j['kind']=='video' and j.get('video_backend','bridge')=='bridge')
     require(j['id'] not in e.active and not j.get('sending') and j['state'] in ('bridge_pending','error','partial','uncertain','paused'),'Úloha sa spracúva alebo už skončila.')
     require(status.ID.fullmatch(bid) and j.get('bridge_batch_id')==bid==batch.batch_id_for_job(j))
@@ -114,11 +118,11 @@ def reconcile(e,j,bid):
             hf=None
     if hf:
         name=f'Reels-{row}-{hf}.mp4'
-        folder=export.destination().parent/'Dokončené videá'
+        folder=export.finished_destination()
         source=export.DRIVE/name
         if not source.is_file(): source=folder/name
         require(source.is_file() and not source.is_symlink(),'Hotovo. Čakám na synchronizáciu presného MP4 z Disku.')
-        folder.mkdir(exist_ok=True)
+        folder.mkdir(parents=True,exist_ok=True)
         path=export.copy_mp4(source,folder)
         with e.lock:
             verify(e,j,bid)
@@ -200,7 +204,7 @@ def resume(e,j,bid,result):
             require(not (claims/bid).exists(),'Obnova už bola zaznamenaná. Bez ďalšieho odoslania.')
             prefix=f'Reels-{result[0]}-'.casefold()
             require(export.DRIVE.is_dir() and not any(p.name.casefold().startswith(prefix) for p in export.DRIVE.iterdir()))
-            desktop=export.destination().parent/'Dokončené videá'
+            desktop=export.finished_destination()
             require(not desktop.exists() or not any(p.name.casefold().startswith(prefix) for p in desktop.iterdir()))
             if j.get('folder'):
                 folder=Path(j['folder'])
@@ -220,3 +224,4 @@ def resume(e,j,bid,result):
             return dict(message='Obnova vo fronte · pôvodné podklady · limit 0 kreditov')
     finally:
         tmp.unlink(missing_ok=True)
+

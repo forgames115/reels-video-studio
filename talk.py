@@ -124,7 +124,7 @@ def create(e,d):
     token=key(e)
     ref=e.find(d['ref_id'],'refs')
     photo=d['photo_url']
-    require(any(p['kind']=='image' and p.get('ref_id')==ref['id'] and
+    require(any(not p.get('archived_at') and p['kind']=='image' and p.get('ref_id')==ref['id'] and
                 (photo==p.get('generated_url') or any(photo in (v.get('output_url'),v.get('original_output_url')) for v in p['variants'] if v.get('state')=='done'))
                 for p in e.db['jobs']),'Vyber hotovú fotku tejto modelky.')
     langs=d['langs']
@@ -147,7 +147,7 @@ def output(e,j,blob):
         directory=desktop_export.language_folder(Path(e.db['config']['output_dir'])/model,j['lang'])/j['id'][:12]
         name='Hlas-'+j['lang']+'-'+j['id'][:12]
         url=e.asset(directory/name,blob,True)
-        record(e,j,output_url=url,state='done',stage='Ukladám kópiu na plochu',error='')
+        record(e,j,output_url=url,state='done',stage='Ukladám do výstupov',error='')
     try:
         (directory/'Prompt.txt').write_text(j['prompt'],encoding='utf8')
     except OSError:
@@ -155,7 +155,7 @@ def output(e,j,blob):
     try:
         desktop_export.export_speech(e,j)
     except (OSError,ValueError):
-        record(e,j,stage='Hotovo · kópiu na plochu skúsim uložiť znova')
+        record(e,j,stage='Hotovo · kópiu do výstupov skúsim uložiť znova')
 
 def run(e,j,token,send):
     direct=j['provider']=='higgsfield'
@@ -204,3 +204,4 @@ def change(e,op,d):
     e.talk_poll.add(j['id'])
     start(run,e,j,token,send)
     return {}
+
