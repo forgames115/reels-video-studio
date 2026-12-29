@@ -2584,7 +2584,7 @@ let lastPhotos="", previewTicket=0;
           <div class="talk-copy">
             <h3>${escape(j.lang)} · ${escape(profiles[j.profile])} · ${escape(j.seconds)} s · ${hf?"Higgsfield MCP":viaKie(j)?"KIE.AI":"Neznámy poskytovateľ"}</h3>
             <p>${escape(j.name)} · ${escape(j.stage||j.state)}</p>
-            ${j.desktop_path?`<p>Uložené vo výstupoch · ${escape(j.model_dir)} / ${escape(j.lang)}</p>`:""}
+            ${j.desktop_path?`<p>Uložené vo výstupoch · ${escape(j.model_dir)} / Videá • ${escape(j.lang)}</p>`:""}
             ${spoken?`<div class="talk-spoken">${escape(spoken)}</div>`:""}
             ${j.state==="ready"&&pinned?`<p>Vzorka hlasu uložená pri príprave</p><audio controls preload="none" style="height:36px;width:min(100%,310px)" src="${escape(pinned)}" aria-label="Vzorka hlasu ${escape(j.lang)}"></audio>`:""}
             ${j.error?`<p class="talk-error">${escape(j.error)}</p>`:""}

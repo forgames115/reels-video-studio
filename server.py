@@ -144,7 +144,7 @@ if __name__=='__main__':
     status_worker=bridge_status_sync.start(e)
     if e.connection['connected']: threading.Thread(target=e.probe,daemon=True).start()
     url='http://127.0.0.1:8765/'
-    print('ReelStudio 2.10.54',url,' | Nezatvaraj pocas spracovania.')
+    print('ReelStudio 2.10.55',url,' | Nezatvaraj pocas spracovania.')
     if '--no-browser' not in sys.argv: threading.Timer(.5,webbrowser.open,args=[url]).start()
     try: server.serve_forever()
     finally:

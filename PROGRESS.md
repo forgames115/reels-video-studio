@@ -1,3 +1,9 @@
+## ReelStudio 2.10.55 / Media Studio 0.9.1
+
+V zložke ReelStudio/Výstupy vznikajú iba priečinky aktuálnych modeliek (goth, milf, korčuliarka) s podpriečinkami Fotky a Videá. Výstupy odstránených modeliek sa ukladajú mimo tejto zložky, do Archívu modeliek. Hovoriace videá sú takisto v priečinku Videá, s názvom Hlas-SK/ENG/GER/ITA-ID.mp4. Jazyk sa zobrazuje v ReelStudio a MediaHub; bežné video nemá automatický jazyk. Cieľové iBridge priečinky ostávajú rozdelené podľa jazykov.
+ 
+Existujúce lokálne staré priečinky je potrebné zlúčiť bezpečne, so zachovaním odkazov; inštalátor ich automaticky nepresúva. Overené lokálnym testom exportných ciest a rozpoznania všetkých 4 jazykov, bez generovania alebo publikovania.
+
 ## ReelStudio 2.10.54
 Modelky > Goth > Rúž pre nové fotky: Čierny (jemný) alebo Červený (prirodzený). Natural lipstick texture, subtle edges, and persisted preference for new generations. Video prompts, other models, existing sent tasks remain unchanged.
 

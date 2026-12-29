@@ -32,6 +32,10 @@ def destination():
     return _configured('desktop_output') or desktop_directory()/"ReelStudio - Výstupy"
 
 
+def archived_destination():
+    return destination().parent / 'Archív modeliek'
+
+
 def finished_destination():
     return _configured('finished_videos') or destination().parent/"Dokončené videá"
 
@@ -122,7 +126,7 @@ def folders(engine, rid, job=None):
         if not re.fullmatch(r'[\w ()-]+',name) or not name.strip():raise ValueError('Neplatný priečinok.')
     else:name=model_name(ref,engine.db['refs'])
     if job is not None:job['model_dir']=name
-    base=destination()/name
+    base=(destination() if ref is not None else archived_destination())/name
     for p in (base,base/'Fotky',base/'Videá'):
         if p.is_symlink() or p.is_junction():raise OSError('Neplatný odkaz')
         p.mkdir(parents=True,exist_ok=True)
@@ -143,8 +147,11 @@ def export_speech(engine,job):
     with engine.lock:
         if job.get('state')!='done' or job.get('desktop_path') or not job.get('output_url'):return
         src=engine.path(job['output_url'])
-        folder=language_folder(folders(engine,job['ref_id'],job),job['lang'])
-    target=copy_mp4(src,folder)
+        if job['lang'] not in SPEECH_LANGS:raise ValueError('Neplatný jazyk videa.')
+        folder=folders(engine,job['ref_id'],job)/'Videá'
+    name=f"Hlas-{job['lang']}-{job['id'][:12]}.mp4"
+    if not re.fullmatch(r'Hlas-(?:ENG|SK|GER|ITA)-[\w-]+\.mp4',name):raise ValueError('Neplatné ID')
+    target=copy_media(src,folder,name)
     with engine.lock:
         job.update(desktop_path=str(target),stage='Hotovo')
         engine.save()
@@ -164,7 +171,7 @@ def export_ready(engine,job):
                     work.append((url,engine.path(url),sub,v['index']))
         if not photos:
             for i,path in enumerate(job.get('desktop_files') or [],1):
-                if Path(path).parent.name=='Videá' and Path(path).parent.parent.parent==destination():continue
+                if Path(path).parent.name=='Videá' and Path(path).parent.parent.parent in (destination(),archived_destination()):continue
                 work.append(('mp4:'+path,Path(path),'Videá',i))
         work=[w for w in work if w[0] not in job.get('sorted_media',{})]
         if not work:return

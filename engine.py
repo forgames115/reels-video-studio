@@ -783,7 +783,7 @@ class Engine:
         def archive_view(j):
             row=bridge_status.visible_job(self.data,j)
             return {k:row.get(k,j.get(k)) for k in ('id','name','kind','ref_id','state','stage','archived_at')}
-        return dict(version='2.10.54',last_photo_batch=d.get('last_photo_batch',''),voices=d.get('voices',{}),talk_jobs=[t for t in d.get('talk_jobs',[]) if t.get('parent_id') not in archived_ids],frame_styles=d.get('frame_styles',{}),launcher_available=True,corrected_frame=True,reissue_frame=False,bridge_ready=bridge_ready(),bridge_profile2_ready=bool(bridge_event.deployment(self.data,'p2')),config=c,refs=d['refs'],jobs=[view(j) for j in visible],archived_jobs=[archive_view(j) for j in archived],templates=d['templates'],template_defaults=DEFAULTS,
+        return dict(version='2.10.55',last_photo_batch=d.get('last_photo_batch',''),voices=d.get('voices',{}),talk_jobs=[t for t in d.get('talk_jobs',[]) if t.get('parent_id') not in archived_ids],frame_styles=d.get('frame_styles',{}),launcher_available=True,corrected_frame=True,reissue_frame=False,bridge_ready=bridge_ready(),bridge_profile2_ready=bool(bridge_event.deployment(self.data,'p2')),config=c,refs=d['refs'],jobs=[view(j) for j in visible],archived_jobs=[archive_view(j) for j in archived],templates=d['templates'],template_defaults=DEFAULTS,
             running=bool(self.active or self.talk_poll),paused=any(j['state']=='paused' or j.get('stop') for j in visible),connection=self.connection)
 
     def probe(self):
