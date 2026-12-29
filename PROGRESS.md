@@ -1,3 +1,14 @@
+# Aktuálny stav – ReelStudio 2.10.51, 29. 12. 2026
+
+- Samostatný súkromný repozitár teraz obsahuje overenú zdrojovú verziu 2.10.51 z manifestu hlavného vydania Media Studio v0.7.0. Pred touto aktualizáciou mal main iba počiatočné dokumenty; žiadna novšia zdrojová vetva nebola prepísaná.
+- Nové ikony: `favicon.ico`, `favicon.png`, `favicon.svg`; rozhranie ich načíta cez bezpečne obmedzené lokálne GET cesty. Spúšťač vytváraný v Nastaveniach obsahuje vlastnú ikonu.
+- Prenesených 29 presne overených súborov manifestu; používateľské dáta, prihlasovacie údaje, médiá a cache neboli kopírované. Zdrojová verzia a generovacie postupy sa nemenili.
+- Ďalší krok: pri inštalácii na ďalšom počítači nastaviť vlastných poskytovateľov. Reálne vzdialené generovanie nie je súčasťou overenia ikony.
+
+---
+
+## Historický záznam pôvodného projektu (19. 12. 2026)
+
 # Stav projektu
 
 - Zámer: nová Windows aplikácia podľa zošita „Reels AI Studio – Seedance a Wan.xlsx“.

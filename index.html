@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="__CSRF_TOKEN__">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Lokálne štúdio na prípravu a dávkové spracovanie krátkych videí.">
+  <title>ReelStudio · Tvoje videá, nový príbeh</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="/favicon.png" sizes="256x256">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 5"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="m9 3-.7 2.2-2.1 1.2-2.3-.5L2 9.2 3.5 11v2L2 14.8l1.9 3.3 2.3-.5 2.1 1.2L9 21h6l.7-2.2 2.1-1.2 2.3.5 1.9-3.3-1.5-1.8v-2L22 9.2l-1.9-3.3-2.3.5-2.1-1.2L15 3Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2-3 4m.1 3h.01"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="m8 8 4-4 4 4m-4-4v12M4 16v4h16v-4"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 3v18M17 3v18M3 8h4m-4 8h4M17 8h4m-4 8h4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 4 12 8-12 8Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m10.3 4.5-8 14A1.6 1.6 0 0 0 3.7 21h16.6a1.6 1.6 0 0 0 1.4-2.5l-8-14a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4m0 4h.01"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M5.5 7a7 7 0 0 1 11.6-2L20 8M4 16l2.9 3A7 7 0 0 0 18.5 17"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-7 5 8"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5ZM20 2v4m-2-2h4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/></symbol>
+  </defs></svg>
+
+  <a class="skip-link" href="#main">Preskočiť na obsah</a>
+  <aside class="sidebar">
+    <a class="brand" href="#studio" aria-label="ReelStudio, štúdio"><span class="brand-mark">r<span>›</span></span><span>ReelStudio<span class="brand-caption">TVORBA V POHYBE</span></span></a>
+    <div class="nav-label">PRACOVNÝ PRIESTOR</div>
+    <nav aria-label="Hlavná navigácia">
+      <a class="nav-item active" href="#studio" data-page="studio"><svg><use href="#i-grid"/></svg>Štúdio<span class="nav-count" id="nav-job-count">0</span></a>
+      <a class="nav-item" href="#photos" data-page="photos"><svg><use href="#i-spark"/></svg>Obrázky</a>
+<a class="nav-item" href="#prompts" data-page="prompts"><svg><use href="#i-grid"/></svg>Prompty</a>
+<a class="nav-item" href="#library" data-page="library"><svg><use href="#i-users"/></svg>Modelky<span class="nav-count" id="nav-ref-count">0</span></a>
+      <a class="nav-item" href="#settings" data-page="settings"><svg><use href="#i-settings"/></svg>Nastavenia</a>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="local-card"><span class="status-dot green"></span><div>Lokálny pracovný priestor<small>Súbory pod tvojou kontrolou</small></div></div>
+      <a class="nav-item" href="#guide" data-page="guide"><svg><use href="#i-help"/></svg>Ako to funguje<svg class="small trailing"><use href="#i-arrow"/></svg></a>
+      <div class="sidebar-foot">ReelStudio <span id="app-version">2.0</span><span>Pre Windows</span></div>
+    </div>
+  </aside>
+
+  <div class="workspace">
+    <header class="topbar">
+      <div class="breadcrumb">Pracovný priestor<svg><use href="#i-chevron"/></svg><strong id="breadcrumb-current">Štúdio</strong></div>
+      <div class="topbar-actions"><span id="server-status" class="connection-chip" role="status"><span class="status-dot"></span>Pripájam sa</span><button class="btn btn-quiet btn-sm" data-action="show-desktop"><svg><use href="#i-folder"/></svg><span>Výstupy modeliek</span></button></div>
+    </header>
+
+    <main id="main" tabindex="-1">
+      <div id="offline-banner" class="notice danger" role="alert" hidden></div>
+      <div id="security-banner" class="notice danger" role="alert" hidden>Chýba bezpečnostný token aplikácie. Otvor štúdio cez lokálny server. Zmeny sú do obnovenia spojenia zablokované.</div>
+
+      <section id="page-photos" class="page" hidden>
+<div class="page-heading"><div><div class="eyebrow">FOTOGRAFICKÉ ŠTÚDIO</div><h1>Obrázky<span class="accent">.</span></h1><p>Pridaj fotky naraz a nastav ich spoločne. Staršie fotky zostanú mimo výberu.</p></div><label class="btn btn-dark">+ Pridať obrázky<input id="scene-input" hidden type="file" multiple accept="image/png,image/jpeg,image/webp"></label></div>
+<div class="button-row"><a href="#library" class="btn">Modelky</a><button class="btn" data-action="pause">Pozastaviť dávku</button><button class="btn btn-dark" id="photo-run">Spustiť pripravené</button></div>
+<div id="photo-list"></div></section>
+<section id="page-prompts" class="page" hidden><div class="page-heading"><div><div class="eyebrow">TVORIVÉ NASTAVENIA</div><h1>Prompty<span class="accent">.</span></h1><p>Pokyny sa pridajú k základnému zadaniu pri prvom spustení úlohy. Prázdne pole obnoví predvolený text.</p></div><button class="btn btn-dark" id="template-save">Uložiť prompty</button></div><div id="template-list"></div></section>
+<section id="page-studio" class="page" aria-labelledby="studio-title">
+        <div class="page-heading"><div><div class="eyebrow">OD NÁPADU K HOTOVÉMU REELU</div><h1 id="studio-title">Tvoje videá. Nový príbeh<span class="accent">.</span></h1><p>Pridaj videá, vyber modelku a nechaj tvorbu na štúdio.</p></div><button class="btn btn-primary" data-action="pick-video"><svg><use href="#i-plus"/></svg>Pridať videá</button></div>
+
+        <div class="video-backend-bar"><label>Model videa <select id="studio-video-backend" aria-label="Model videa"><option value="bridge">Seedance 2.5 · Higgsfield / ChatGPT</option><option value="muse">Muse Video 2.0 · KIE.AI</option></select></label><div id="muse-price-summary" role="status">Higgsfield · iba 0 kreditov</div><small>Voľba platí pre nové spustenia. Rozbehnuté úlohy si ponechajú pôvodný model.</small></div>
+        <div class="stats-grid" aria-label="Prehľad dávky">
+          <article class="stat"><div class="stat-icon violet"><svg><use href="#i-film"/></svg></div><div><span class="stat-label">Zdrojové videá</span><strong id="stat-jobs">0</strong><small id="stat-jobs-note">Pripravené na nový príbeh</small></div></article>
+          <article class="stat"><div class="stat-icon amber"><svg><use href="#i-clock"/></svg></div><div><span class="stat-label">Čakajú na snímku</span><strong id="stat-approval">0</strong><small>Jediný ručný krok pri videu</small></div></article>
+          <article class="stat"><div class="stat-icon mint"><svg><use href="#i-check"/></svg></div><div><span class="stat-label">Hotové varianty</span><strong id="stat-done">0 <span>/ 0</span></strong><small id="stat-done-note">Automaticky uložené lokálne</small></div></article>
+          <article class="stat"><div class="stat-icon rose"><svg><use href="#i-alert"/></svg></div><div><span class="stat-label">Vyžadujú pozornosť</span><strong id="stat-errors">0</strong><small id="stat-errors-note">Žiadne chyby v dávke</small></div></article>
+        </div>
+
+        <div class="setup-strip" id="setup-strip"><div class="setup-icon"><svg><use href="#i-link"/></svg></div><div><strong id="setup-title">Pripravujeme pracovný priestor</strong><p id="setup-description">Načítavam nastavenia a stav pripojenia.</p></div><a href="#settings" class="btn btn-sm" id="setup-link">Nastaviť pripojenia<svg><use href="#i-arrow"/></svg></a></div>
+
+        <button type="button" class="dropzone" id="video-drop" data-action="pick-video"><span class="drop-icon"><svg><use href="#i-upload"/></svg></span><span><strong>Sem patria tvoje ďalšie reels</strong><span>Pretiahni MP4 súbory alebo <b>vyber z počítača</b></span></span><span class="drop-type">MP4 · VIAC SÚBOROV NARAZ</span></button>
+        <div id="upload-status" class="upload-status" role="status" hidden></div>
+
+        <section class="batch-panel" aria-labelledby="batch-title">
+          <div class="batch-heading"><div class="title-with-count"><h2 id="batch-title">Pracovná dávka</h2><span class="count-bubble" id="batch-count">0</span></div><div class="batch-tools"><label class="search-field"><svg><use href="#i-search"/></svg><input id="job-search" type="search" placeholder="Nájsť video…" aria-label="Hľadať videá"></label><button class="btn btn-sm btn-quiet" data-action="refresh" title="Obnoviť stav"><svg><use href="#i-refresh"/></svg><span class="sr-only">Obnoviť stav</span></button></div></div>
+          <div class="table-toolbar"><div class="filter-tabs" role="group" aria-label="Filtrovať videá"><button class="filter active" data-filter="all" aria-pressed="true">Všetky <span id="filter-all">0</span></button><button class="filter" data-filter="ready" aria-pressed="false">Pripravené <span id="filter-ready">0</span></button><button class="filter" data-filter="active" aria-pressed="false">V procese <span id="filter-active">0</span></button><button class="filter" data-filter="attention" aria-pressed="false">Pozornosť <span id="filter-attention">0</span></button><button class="filter" data-filter="done" aria-pressed="false">Hotové <span id="filter-done">0</span></button></div><span class="autosave" id="save-status"><span class="status-dot green"></span>Priebežne ukladané</span></div>
+          <div class="table-scroll"><table class="jobs-table"><caption class="sr-only">Videá, modelky a nastavenia generovania</caption><thead><tr><th class="check-cell"><input id="select-all" type="checkbox" aria-label="Vybrať všetky zobrazené videá"></th><th>ZDROJOVÉ VIDEO</th><th>REFERENCIA MODELY</th><th>OBLEČENIE</th><th>REŽIM</th><th>VARIANTY</th><th>ÚVODNÁ SNÍMKA</th><th>STAV</th><th><span class="sr-only">Detaily</span></th></tr></thead><tbody id="job-rows"></tbody></table></div>
+          <div id="empty-state" class="empty-state"><div class="empty-icon"><svg><use href="#i-film"/></svg><span>+</span></div><h3>Prvý príbeh sa začína videom</h3><p>Pridaj svoje MP4 súbory. Každému nastavíš vlastnú<br>referenciu a schváliš jednu úvodnú snímku.</p><button class="btn btn-sm" data-action="pick-video"><svg><use href="#i-plus"/></svg>Vybrať videá</button></div>
+          <div id="no-results" class="empty-state compact" hidden><h3>Žiadne zodpovedajúce videá</h3><p>Skús zmeniť vyhľadávanie alebo filter.</p></div>
+          <footer class="batch-footer"><span id="selection-label">Žiadne vybrané video</span><span><svg><use href="#i-shield"/></svg>Varianty každého videa sa tvoria postupne</span></footer>
+        </section>
+
+        <section id="finished-videos" class="finished-videos" hidden>
+          <div class="photo-section-title"><div><h2>Dokončené videá</h2><p id="finished-count" class="muted"></p></div><div class="finished-toolbar"><label><input id="finished-select-all" type="checkbox"> Označiť všetky</label><button type="button" class="btn btn-sm danger" id="finished-remove" disabled>Odobrať vybrané (0)</button></div></div>
+          <div id="finished-grid" class="finished-grid"></div><div id="finished-detail-panel" class="finished-detail-panel" hidden></div>
+        </section>
+
+        <div class="workflow-note"><svg><use href="#i-spark"/></svg><span><strong>Jeden schválený záber. O zvyšok sa postará štúdio.</strong> Analýza videa → nový úvodný obrázok → Seedance → uloženie do priečinka.</span><a href="#guide">Pozrieť postup<svg><use href="#i-arrow"/></svg></a></div>
+        <section class="run-bar" aria-label="Ovládanie dávky"><div class="run-description"><span class="run-indicator" id="run-indicator"></span><div><strong id="queue-title">Všetko má svoje miesto</strong><small id="queue-description">Pridaj videá a priprav svoju prvú dávku.</small></div></div><div class="run-actions"><button class="btn" id="pause-button" data-action="pause" disabled><svg><use href="#i-pause"/></svg>Pozastaviť</button><button class="btn btn-primary" id="run-button" data-action="run" disabled><svg><use href="#i-play"/></svg><span>Spustiť dávku</span></button></div></section>
+      </section>
+
+      <section id="page-library" class="page" aria-labelledby="library-title" hidden>
+        <div class="page-heading"><div><div class="eyebrow">TVÁRE TVOJICH PRÍBEHOV</div><h1 id="library-title">Modelky<span class="accent">.</span></h1><p>Spravuj referenčné fotky, štýly a oblečenie pre fotky aj videá.</p></div><button class="btn btn-primary" data-action="pick-ref" id="add-ref-button"><svg><use href="#i-plus"/></svg>Pridať modelku</button></div>
+        <div class="section-heading"><h2>Tvoje modelky <span class="count-bubble" id="library-count">0 / 10</span></h2><small>Kliknutím na fotku otvoríš profil a šatník.</small></div>
+        <div id="reference-grid" class="reference-grid"></div>
+        <button class="dropzone ref-drop" id="ref-drop" data-action="pick-ref"><span class="drop-icon"><svg><use href="#i-plus"/></svg></span><span><strong>Pridaj novú modelku</strong><span>Vyber alebo pretiahni fotografie JPG, PNG či WebP</span></span></button>
+      </section>
+
+      <section id="page-settings" class="page settings-page" aria-labelledby="settings-title" hidden>
+        <div class="page-heading"><div><div class="eyebrow">PRIPRAVENÉ PODĽA TEBA</div><h1 id="settings-title">Nastavenia<span class="accent">.</span></h1><p>Pripojenia, modely a miesto pre tvoje hotové videá.</p></div></div>
+        <form id="settings-form" autocomplete="off">
+          <section class="settings-card"><div class="settings-intro"><span class="section-icon"><svg><use href="#i-spark"/></svg></span><h2>AI služby</h2><p>Gemini analyzuje celé video. Vybraný model pripraví nový úvodný obrázok. Výstupné video ide cez ChatGPT.</p></div><div class="settings-fields"><div class="field"><strong>Rozbor fotiek a videí</strong><span>Gemini 4 Hydrogen · KIE.AI</span><small>Používa ten istý KIE.AI API kľúč ako generovanie obrázkov. <a href="https://kie.ai/gemini-4-hydrogen" target="_blank" rel="noopener noreferrer">Cenník</a></small></div><div class="field-pair"><label class="field">Model úvodného obrázka<select id="first-image-provider" name="first_image_provider"><option value="">Vyber poskytovateľa</option><option value="kie_gpt_image_26">GPT Image 2.6 Sunburst · KIE.AI</option><option value="kie_gpt_image_25">GPT Image 2.5 Sunburst · KIE.AI</option><option value="kie_seedream_55">Seedream 5.5 · KIE.AI</option><option value="kie_nano_banana_3">Nano Banana 3 · KIE.AI</option><option value="kie_ideogram_46_edit">Ideogram 4.6 Dev Edit · KIE.AI</option></select><small>Platí pre nové úvodné snímky. Video naďalej ide cez ChatGPT.</small></label><label class="field">Rozlíšenie úvodnej snímky<select id="first-kie-resolution"><option value="2K">2K</option><option value="4K">4K</option></select><small id="first-price-note"></small></label></div>
+<label class="field">KIE.AI API kľúč <span id="kie-key-state" class="field-status"></span><input id="kie-key" name="kie_key" type="password" autocomplete="new-password" spellcheck="false"><small>Jeden kľúč na rozbor aj generovanie obrázkov. Potrebné médiá sa dočasne nahrajú do KIE.AI.</small></label>
+<label class="toggle-field"><input type="checkbox" id="unlimited"><span class="toggle-track"></span><span><strong>Higgsfield · iba nulový odhad kreditov</strong><small>MCP môže účtovať kredity aj pri webovom Unlimited. Pri zapnutí zablokujeme kladný alebo neznámy odhad. Ostatné API sa účtujú osobitne.</small></span></label>
+<div class="inline-hint"><svg><use href="#i-shield"/></svg>Kľúče sa posielajú lokálnemu serveru a neukladajú sa do úložiska prehliadača.</div></div></section>
+          <section class="settings-card"><div class="settings-intro"><span class="section-icon"><svg><use href="#i-link"/></svg></span><h2>Higgsfield</h2><p>Hovoriace videá cez Higgsfield používajú toto priame pripojenie. Ostatné videá cez ChatGPT používajú pôvodný mostík.</p></div><div class="settings-fields"><div class="provider-heading"><span class="provider-logo">h.</span><div><strong>Higgsfield účet</strong><small id="connection-account">Účet zatiaľ nie je pripojený</small></div><span class="pill" id="connection-state">Nepripojené</span></div><p id="connection-reason" class="muted">Pripojenie sa overí po načítaní servera.</p><div class="button-row"><button type="button" class="btn btn-dark" data-action="connect" id="connect-button"><svg><use href="#i-link"/></svg>Pripojiť Higgsfield</button><button type="button" class="btn" data-action="probe"><svg><use href="#i-refresh"/></svg>Overiť možnosti</button><button type="button" class="btn btn-quiet" data-action="disconnect" id="disconnect-button" disabled>Odpojiť účet</button></div><a id="oauth-fallback" class="oauth-fallback" href="#" target="_blank" rel="noopener noreferrer" hidden>Pokračovať v prihlásení do Higgsfieldu ↗</a><div class="inline-hint">Účet Higgsfield je samostatný. Prihlásenie v ChatGPT sa sem neprenáša. Overenie možností nespúšťa generovanie.</div></div></section>
+          <section class="settings-card"><div class="settings-intro"><span class="section-icon"><svg><use href="#i-folder"/></svg></span><h2>Spracovanie a výstup</h2><p>Každé zdrojové video má vlastný priečinok s hotovými variantmi.</p></div><div class="settings-fields"><label class="field">Výstupný priečinok<input id="output-dir" name="output_dir" type="text" required placeholder="C:\Videá\ReelStudio"><small>Úplná cesta v tomto počítači. Priečinok vytvorí lokálny server.</small></label><div class="field-pair"><label class="field">Súbežné úlohy (1 – 6)<input id="parallelism" name="parallelism" type="number" min="1" max="6" step="1" required value="3"><small>Od verzie 2.10.0 sa limit delí medzi videá, obrázky a varianty Carouselu. Pri hodnote 3 sa môžu spracovať tri obrázky naraz.</small></label><label class="field">Limit kreditov na variant Higgsfield<input id="max-video-credits" name="max_video_credits" type="number" min="0" step="any" required value="0"><small>0 znamená bez pevného limitu. Odhad vyžaduje podporu poskytovateľa.</small></label></div><label class="toggle-field"><input id="allow-paid" name="allow_paid" type="checkbox"><span class="toggle-track" aria-hidden="true"></span><span><strong>Povoliť platené API generovanie</strong><small>Rozbor aj generovanie obrázkov môžu spotrebovať kredity KIE.AI. Spustí sa až tlačidlom v štúdiu.</small></span></label></div></section>
+          <section class="settings-card"><div class="settings-intro"><span class="section-icon"><svg><use href="#i-link"/></svg></span><h2>Profily ChatGPT</h2><p>Voľba platí len pre novo spustené videá. Staršie dávky si ponechajú svoj profil.</p></div><div class="settings-fields"><label class="field">Profil pre nové videá<select id="video-profile"><option value="main">Hlavný profil</option><option value="p2" disabled>Druhý profil · neoverený</option></select><small id="video-profile-proof" role="status">Druhý profil čaká na overenie samostatnej Gmail úlohy.</small></label><p class="muted">Otvor oficiálne ChatGPT a prihlás alebo prepni druhý účet. Pripoj Gmail, Google Drive a Higgsfield. Kým druhá úloha nie je overená, ReelStudio jej neposiela videá. Heslo do ReelStudio nezadávaš.</p><a class="btn btn-dark btn-sm" id="connect-chatgpt-profile" href="https://chatgpt.com/scheduled" target="_blank" rel="noopener noreferrer">Pripojiť ChatGPT</a></div></section>
+          <div class="settings-save"><span id="settings-feedback" role="status">Uloženie nastavení nespustí generovanie.</span><button type="submit" class="btn btn-primary" id="save-settings"><svg><use href="#i-check"/></svg>Uložiť nastavenia</button></div>
+        </form>
+        <details class="diagnostics" id="diagnostics"><summary>Diagnostika pripojenia <span>Bez API kľúčov a tokenov</span></summary><div><button class="btn btn-sm" data-action="diagnostics">Načítať diagnostiku</button><pre id="diagnostics-output">Diagnostika sa načíta iba na vyžiadanie.</pre></div></details>
+      </section>
+
+      <section id="page-guide" class="page guide-page" aria-labelledby="guide-title" hidden>
+        <div class="page-heading"><div><div class="eyebrow">MENEJ KLIKANIA, VIAC TVORBY</div><h1 id="guide-title">Od MP4 k novej verzii<span class="accent">.</span></h1><p>Priprav dávku raz. Štúdio prevedie videá celým postupom.</p></div><a href="#studio" class="btn btn-primary">Otvoriť štúdio<svg><use href="#i-arrow"/></svg></a></div>
+        <div class="guide-steps"><article><span>01</span><h2>Pridaj zdroje</h2><p>Nahraj viac MP4 videí a do knižnice pridaj najviac 10 referenčných fotografií. Každému videu vyber vlastnú referenciu.</p></article><article><span>02</span><h2>Nastav a schváľ</h2><p>Vyber oblečenie z videa alebo referencie, režim a 1, 3, 5 či 10 variantov. Otvor video a ručne potvrď stabilnú úvodnú snímku.</p></article><article><span>03</span><h2>Spusti dávku</h2><p>Gemini analyzuje celé video. KIE.AI upraví schválenú snímku a Seedance vytvorí varianty. Hotové videá sa stiahnu do priečinkov.</p></article></div>
+        <div class="guide-columns"><section class="surface"><h2>Vyber správny režim</h2><h3>Štandardný</h3><p>Seedance dostane referenciu modelky, vygenerovaný úvodný obrázok a opis pohybu z analýzy. Pôvodné video sa do Seedance v tomto režime neposiela.</p><h3>Tanec a synchronizácia pier</h3><p>Pracuje aj s pôvodným videom ako pohybovou referenciou. Dostupnosť video či audio vstupu overí pripojenie Higgsfield. Presnosť pohybu a synchronizácie závisí od modelu.</p><h3>Oblečenie</h3><p>„Z videa“ zachová podobný, mierne upravený outfit zo schválenej snímky. „Z referencie“ použije viditeľný outfit vybranej modelky. Ďalšie varianty vychádzajú z rovnakého nového úvodného obrázka.</p></section><section class="surface"><h2>Dôležité pred spustením</h2><ul class="guide-list"><li>Štúdio beží lokálne na tomto počítači. Médiá potrebné na generovanie sa odosielajú pripojeným AI službám. Internet je potrebný.</li><li>KIE.AI a Higgsfield majú samostatné účty a účtovanie. Predplatné ChatGPT ich automaticky nepokrýva.</li><li>Zatvorenie tejto stránky nezastaví dávku. Lokálny server musí zostať spustený a počítač zapnutý.</li><li>Pozastavenie zastaví ďalšie volanie poskytovateľa. Už odoslané úlohy môžu pokračovať, spotrebovať kredit a stiahnuť výsledok.</li><li>Opakovanie pokračuje iba v zlyhaných krokoch. Pri neistom odoslaní sa automaticky neposiela ďalšia úloha. Najskôr over stav u poskytovateľa.</li><li>Nepodporované možnosti integrácie sa zobrazia ako obmedzenie. Štúdio nesľubuje dokonalú identitu ani synchronizáciu pier.</li><li>Používaj len obsah a fotografie dospelých osôb, na ktoré máš právo a súhlas.</li></ul></section></div>
+      </section>
+      <footer class="page-footer"><span>Vytvorené pre tvoj tvorivý proces.</span><span><span class="status-dot green"></span>Lokálna aplikácia · vzdialené AI služby</span></footer>
+    </main>
+  </div>
+
+  <input class="sr-only" type="file" id="video-input" accept="video/mp4,.mp4" multiple tabindex="-1">
+  <input class="sr-only" type="file" id="ref-input" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple tabindex="-1">
+
+  <dialog id="frame-dialog" class="frame-dialog" aria-labelledby="frame-title"><div class="dialog-heading"><div><div class="eyebrow">JEDEN ZÁBER PRE CELÝ PRÍBEH</div><h2 id="frame-title">Vyber úvodnú snímku</h2><p id="frame-filename"></p></div><button class="icon-button" data-action="close-frame" aria-label="Zavrieť výber snímky"><svg><use href="#i-x"/></svg></button></div><div class="frame-body"><div class="frame-stage"><video id="frame-video" controls playsinline preload="auto"></video><div class="frame-loading" id="frame-loading">Načítavam video…</div></div><div class="timeline"><label for="frame-seek" class="sr-only">Časová os videa</label><input id="frame-seek" type="range" min="0" max="0" step="0.01" value="0" disabled><div class="timeline-labels"><span>00꞉00</span><span id="frame-duration">00꞉00</span></div></div><div class="frame-controls"><div class="button-row"><button class="btn btn-sm" id="frame-back" data-action="frame-back">− 0,04 s</button><button class="btn btn-sm" id="frame-forward" data-action="frame-forward">+ 0,04 s</button></div><label class="frame-time">Čas snímky<input type="number" id="frame-time" min="0" step="0.01" value="0" aria-label="Čas snímky v sekundách">s</label></div><p class="frame-tip"><svg><use href="#i-image"/></svg>Vyber ostrý záber s dobre viditeľnou postavou. Snímka sa uloží v plnom rozlíšení.</p><div id="frame-error" class="notice danger" role="alert" hidden></div></div><div class="dialog-footer"><span id="frame-capture-status" role="status">Pozastav video a vyber stabilnú snímku.</span><button class="btn btn-primary" id="capture-button" data-action="capture-frame" disabled><svg><use href="#i-check"/></svg>Schváliť túto snímku</button></div></dialog>
+
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title"><div class="dialog-heading"><div><h2 id="confirm-title">Potvrdenie</h2><p id="confirm-description"></p></div></div><div class="dialog-footer"><button class="btn" id="confirm-cancel">Zrušiť</button><button class="btn btn-primary" id="confirm-accept">Potvrdiť</button></div></dialog>
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-relevant="additions"></div>
+</body>
+</html>

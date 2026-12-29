@@ -1,0 +1,24 @@
+# Never publish runtime data, credentials, personal outputs, or local build files.
+/data/
+/work/
+/outputs/
+/uploads/
+/.venv/
+/venv/
+__pycache__/
+*.py[cod]
+*.log
+*.db
+*.sqlite
+*.sqlite3
+.env
+.env.*
+*.mp4
+*.mov
+*.m4v
+*.mp3
+*.wav
+*.jpg
+*.jpeg
+*.webp
+# Keep the three explicit favicon assets in version control.
